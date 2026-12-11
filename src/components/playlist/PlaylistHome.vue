@@ -2,7 +2,12 @@
     <div class="playlist-home">
         <n-button
             v-if="!isNativeRuntime()"
-            @click="router.push('/playlist/monitors')"
+            @click="
+                router.push({
+                    path: '/playlist/monitors',
+                    state: { musicReturnTo: '/playlist' },
+                })
+            "
             >歌单监控与自动补齐</n-button
         >
         <section class="playlist-section">

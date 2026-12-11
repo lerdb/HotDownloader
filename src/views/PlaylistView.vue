@@ -81,6 +81,7 @@ function addMonitor() {
             : ''
     void router.push({
         path: '/playlist/monitors',
+        state: { musicReturnTo: route.fullPath },
         query: {
             add: '1',
             name: playlist.value.name,

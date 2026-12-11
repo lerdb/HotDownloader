@@ -91,7 +91,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter, useRoute, type RouteLocationRaw } from 'vue-router'
 import {
     NMenu,
     NAlert,
@@ -143,6 +143,22 @@ const lastResponseLabel = computed(() =>
         : '尚未收到响应',
 )
 const viewKey = computed(() => viewCacheKey(route))
+
+let playlistLocation: RouteLocationRaw = '/playlist'
+watch(
+    () => route.fullPath,
+    () => {
+        if (route.path !== '/playlist') return
+        const source = router.options.history.state.musicReturnTo
+        playlistLocation = {
+            path: route.path,
+            query: { ...route.query },
+            hash: route.hash,
+            state: typeof source === 'string' ? { musicReturnTo: source } : {},
+        }
+    },
+    { immediate: true },
+)
 
 // 保存各路由页面的滚动位置，实现独立滚动记录
 const mainContentRef = ref<HTMLElement | null>(null)
@@ -247,7 +263,7 @@ const menuOptions: MenuOption[] = [
 
 function handleMenuClick(key: string) {
     if (key !== route.path) {
-        router.push(key)
+        router.push(key === '/playlist' ? playlistLocation : key)
     }
 }
 </script>
