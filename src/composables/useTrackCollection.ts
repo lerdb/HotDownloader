@@ -51,12 +51,8 @@ export function useTrackCollection<T = never>() {
         })
     }
 
-    async function toggleAll(checked: boolean) {
+    async function loadAndSelectAll() {
         if (selectingAll.value || pages.loading.value) return
-        if (!checked) {
-            selectedIds.value = []
-            return
-        }
         const request = generation
         selectingAll.value = pages.hasMore.value
         try {
@@ -72,5 +68,12 @@ export function useTrackCollection<T = never>() {
         }
     }
 
-    return { ...pages, start, reset, selectedIds, selectingAll, toggleAll }
+    return {
+        ...pages,
+        start,
+        reset,
+        selectedIds,
+        selectingAll,
+        loadAndSelectAll,
+    }
 }

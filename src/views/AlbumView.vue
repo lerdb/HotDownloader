@@ -39,7 +39,7 @@
                 :loading-more="loading"
                 :page-error="error"
                 :selecting-all="selectingAll"
-                :select-all="toggleAll"
+                :load-and-select-all="loadAndSelectAll"
                 @load-more="loadMore"
                 @download="downloadSingle"
                 @click-artist="openRelatedArtist"
@@ -85,7 +85,7 @@ const {
     error,
     hasMore,
     selectingAll,
-    toggleAll,
+    loadAndSelectAll,
     start,
     loadMore,
 } = useTrackCollection<AlbumInfo>()

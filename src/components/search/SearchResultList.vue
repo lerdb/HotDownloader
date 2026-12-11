@@ -1,23 +1,24 @@
 <template>
     <div class="search-result-list">
         <div v-if="songs.length > 0 || showLoadAll" class="list-header">
+            <n-checkbox
+                v-if="songs.length > 0"
+                :checked="isAllSelected"
+                :indeterminate="isIndeterminate"
+                :disabled="selectingAll"
+                @update:checked="toggleLoadedSelection"
+            >
+                {{ loadAndSelectAll && !hasMore ? '全选' : '全选已加载' }}
+            </n-checkbox>
             <n-button
                 v-if="showLoadAll"
                 size="small"
                 :loading="selectingAll"
                 :disabled="loadingMore || selectingAll"
-                @click="toggleAll(true)"
+                @click="loadAndSelectAll?.()"
             >
                 {{ selectingAll ? '正在加载全部曲目…' : '加载全部并全选' }}
             </n-button>
-            <n-checkbox
-                v-else
-                :checked="isAllSelected"
-                :indeterminate="isIndeterminate"
-                @update:checked="toggleAll"
-            >
-                {{ selectAll ? '全选' : '全选已加载' }}
-            </n-checkbox>
             <span class="count-text"
                 >已选 {{ selectedIds.length }} / {{ songs.length }} 首</span
             >
@@ -69,7 +70,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NAlert, NCheckbox, NEmpty, NButton } from 'naive-ui'
 import type { ArtistReference, SongInfo } from '../../types'
 import SongItem from './SongItem.vue'
@@ -82,7 +83,7 @@ const props = withDefaults(
         hasMore?: boolean
         loadingMore?: boolean
         pageError?: string
-        selectAll?: (checked: boolean) => void
+        loadAndSelectAll?: () => void
         selectingAll?: boolean
     }>(),
     {
@@ -102,8 +103,12 @@ const emit = defineEmits<{
 }>()
 
 const selectedIdSet = computed(() => new Set(props.selectedIds))
+const loadedSelectionRequested = ref(false)
 const showLoadAll = computed(
-    () => props.selectAll != null && (props.hasMore || props.selectingAll),
+    () =>
+        props.loadAndSelectAll != null &&
+        (props.selectingAll ||
+            (props.hasMore && loadedSelectionRequested.value)),
 )
 
 const isAllSelected = computed(
@@ -116,11 +121,8 @@ const isIndeterminate = computed(
     () => props.selectedIds.length > 0 && !isAllSelected.value,
 )
 
-function toggleAll(checked: boolean) {
-    if (props.selectAll) {
-        props.selectAll(checked)
-        return
-    }
+function toggleLoadedSelection(checked: boolean) {
+    loadedSelectionRequested.value = checked
     if (checked) {
         emit(
             'update:selectedIds',
@@ -136,6 +138,7 @@ function toggleSelect(songMid: string, selected: boolean) {
     if (selected) {
         newIds = [...props.selectedIds, songMid]
     } else {
+        loadedSelectionRequested.value = false
         newIds = props.selectedIds.filter((id) => id !== songMid)
     }
     emit('update:selectedIds', newIds)

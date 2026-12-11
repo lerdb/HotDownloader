@@ -46,7 +46,7 @@
                 :loading-more="loadingMore"
                 :page-error="pageError"
                 :selecting-all="selectingAll"
-                :select-all="selectAll"
+                :load-and-select-all="loadAndSelectAll"
                 @update:selected-ids="emit('update:selectedIds', $event)"
                 @load-more="emit('load-more')"
                 @download="emit('download', $event)"
@@ -87,7 +87,7 @@ defineProps<{
     loadingMore: boolean
     pageError: string
     selectingAll: boolean
-    selectAll: (checked: boolean) => void
+    loadAndSelectAll: () => void
     canMonitor?: boolean
 }>()
 

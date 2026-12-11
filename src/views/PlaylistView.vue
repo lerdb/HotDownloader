@@ -17,7 +17,7 @@
         :loading-more="loading"
         :page-error="loaded ? error : ''"
         :selecting-all="selectingAll"
-        :select-all="toggleAll"
+        :load-and-select-all="loadAndSelectAll"
         :can-monitor="canMonitor"
         @monitor="addMonitor"
         @back="goBack"
@@ -63,7 +63,7 @@ const {
     items: songs,
     selectedIds,
     selectingAll,
-    toggleAll,
+    loadAndSelectAll,
     start,
     reset,
 } = useTrackCollection<PlaylistInfo>()

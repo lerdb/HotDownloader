@@ -61,7 +61,7 @@
                     :loading-more="songPage.loading.value"
                     :page-error="songPage.error.value"
                     :selecting-all="songPage.selectingAll.value"
-                    :select-all="songPage.toggleAll"
+                    :load-and-select-all="songPage.loadAndSelectAll"
                     @load-more="songPage.loadMore"
                     @download="downloadSingle"
                     @click-artist="openRelatedArtist"
