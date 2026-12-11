@@ -1,39 +1,44 @@
 <template>
     <div class="search-result-list">
-        <template v-if="songs.length > 0">
-            <div class="list-header">
-                <n-checkbox
-                    :checked="isAllSelected"
-                    :indeterminate="isIndeterminate"
-                    :disabled="
-                        selectingAll || (selectAll != null && loadingMore)
-                    "
-                    @update:checked="toggleAll"
-                >
-                    {{ selectionLabel }}
-                </n-checkbox>
-                <span class="count-text"
-                    >已选 {{ selectedIds.length }} / {{ songs.length }} 首</span
-                >
-            </div>
+        <div v-if="songs.length > 0 || showLoadAll" class="list-header">
+            <n-button
+                v-if="showLoadAll"
+                size="small"
+                :loading="selectingAll"
+                :disabled="loadingMore || selectingAll"
+                @click="toggleAll(true)"
+            >
+                {{ selectingAll ? '正在加载全部曲目…' : '加载全部并全选' }}
+            </n-button>
+            <n-checkbox
+                v-else
+                :checked="isAllSelected"
+                :indeterminate="isIndeterminate"
+                @update:checked="toggleAll"
+            >
+                {{ selectAll ? '全选' : '全选已加载' }}
+            </n-checkbox>
+            <span class="count-text"
+                >已选 {{ selectedIds.length }} / {{ songs.length }} 首</span
+            >
+        </div>
 
-            <div class="song-items">
-                <SongItem
-                    v-for="song in songs"
-                    :key="song.mid"
-                    :song="song"
-                    :selected="selectedIdSet.has(song.mid)"
-                    :selection-disabled="selectingAll"
-                    @toggle-select="(val) => toggleSelect(song.mid, val)"
-                    @download="(song) => $emit('download', song)"
-                    @click-artist="
-                        (platform, artist) =>
-                            $emit('click-artist', platform, artist)
-                    "
-                    @click-album="(song) => $emit('click-album', song)"
-                />
-            </div>
-        </template>
+        <div v-if="songs.length > 0" class="song-items">
+            <SongItem
+                v-for="song in songs"
+                :key="song.mid"
+                :song="song"
+                :selected="selectedIdSet.has(song.mid)"
+                :selection-disabled="selectingAll"
+                @toggle-select="(val) => toggleSelect(song.mid, val)"
+                @download="(song) => $emit('download', song)"
+                @click-artist="
+                    (platform, artist) =>
+                        $emit('click-artist', platform, artist)
+                "
+                @click-album="(song) => $emit('click-album', song)"
+            />
+        </div>
 
         <slot v-else-if="!hasMore" name="empty">
             <div class="empty-result">
@@ -97,16 +102,14 @@ const emit = defineEmits<{
 }>()
 
 const selectedIdSet = computed(() => new Set(props.selectedIds))
-const selectionLabel = computed(() => {
-    if (props.selectingAll) return '正在加载全部曲目…'
-    return props.selectAll ? '全选' : '全选已加载'
-})
+const showLoadAll = computed(
+    () => props.selectAll != null && (props.hasMore || props.selectingAll),
+)
 
 const isAllSelected = computed(
     () =>
         props.songs.length > 0 &&
-        props.selectedIds.length === props.songs.length &&
-        !(props.selectAll && props.hasMore),
+        props.selectedIds.length === props.songs.length,
 )
 
 const isIndeterminate = computed(
