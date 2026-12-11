@@ -39,7 +39,7 @@
                 </div>
             </div>
 
-            <SearchResultList
+            <SongList
                 :songs="songs"
                 :selected-ids="selectedIds"
                 :has-more="hasMore"
@@ -58,7 +58,7 @@
                 <template #empty>
                     <n-empty description="该歌单暂无可用歌曲" />
                 </template>
-            </SearchResultList>
+            </SongList>
             <BatchDownloadBar
                 v-if="selectedIds.length && !selectingAll"
                 :selected-count="selectedIds.length"
@@ -70,8 +70,8 @@
 
 <script setup lang="ts">
 import { NAlert, NButton, NEmpty, NSpin } from 'naive-ui'
-import SearchResultList from '../search/SearchResultList.vue'
-import BatchDownloadBar from '../search/BatchDownloadBar.vue'
+import SongList from '../music/SongList.vue'
+import BatchDownloadBar from '../music/BatchDownloadBar.vue'
 import type { ArtistReference, PlaylistInfo, SongInfo } from '../../types'
 import { formatPlayCount } from '../../utils/format'
 

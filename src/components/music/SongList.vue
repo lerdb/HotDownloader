@@ -1,5 +1,5 @@
 <template>
-    <div class="search-result-list">
+    <div class="song-list">
         <div v-if="songs.length > 0 || showLoadAll" class="list-header">
             <n-checkbox
                 v-if="songs.length > 0"

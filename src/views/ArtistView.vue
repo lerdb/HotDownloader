@@ -53,7 +53,7 @@
                 >
                     <n-spin />
                 </div>
-                <SearchResultList
+                <SongList
                     v-if="songPage.loaded.value"
                     :songs="songPage.items.value"
                     v-model:selectedIds="selectedIds"
@@ -70,7 +70,7 @@
                     <template #empty>
                         <n-empty description="暂无可用歌曲" />
                     </template>
-                </SearchResultList>
+                </SongList>
                 <BatchDownloadBar
                     v-if="selectedIds.length && !songPage.selectingAll.value"
                     :selected-count="selectedIds.length"
@@ -121,10 +121,10 @@ import { fetchArtistSongs, fetchArtistAlbums } from '../api/musicApi'
 import { usePagedList } from '../composables/usePagedList'
 import { useTrackCollection } from '../composables/useTrackCollection'
 import { useDownloadActions } from '../composables/useDownloadActions'
-import SearchResultList from '../components/search/SearchResultList.vue'
+import SongList from '../components/music/SongList.vue'
 import AlbumSearchResult from '../components/search/AlbumSearchResult.vue'
-import BatchDownloadBar from '../components/search/BatchDownloadBar.vue'
-import LoadMoreButton from '../components/search/LoadMoreButton.vue'
+import BatchDownloadBar from '../components/music/BatchDownloadBar.vue'
+import LoadMoreButton from '../components/music/LoadMoreButton.vue'
 import { useMusicNavigation } from '../composables/useMusicNavigation'
 
 const route = useRoute()

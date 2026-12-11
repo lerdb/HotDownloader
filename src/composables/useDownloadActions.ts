@@ -4,7 +4,7 @@ import { useDialog, useNotification, NButton } from 'naive-ui'
 import type { Quality, SongInfo, QualityItem, DuplicateAction } from '../types'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useTaskStore } from '../stores/taskStore'
-import QualitySelector from '../components/search/QualitySelector.vue'
+import QualitySelector from '../components/music/QualitySelector.vue'
 
 /** 只处理用户交互：音质选择、重名确认及通知。品质降级、路径与重试由 Rust 决定。 */
 export function useDownloadActions() {

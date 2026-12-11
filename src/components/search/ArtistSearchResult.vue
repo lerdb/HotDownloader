@@ -47,7 +47,7 @@
 <script setup lang="ts">
 import { NEmpty } from 'naive-ui'
 import type { ArtistInfo } from '../../types'
-import LoadMoreButton from './LoadMoreButton.vue'
+import LoadMoreButton from '../music/LoadMoreButton.vue'
 
 defineProps<{
     artists: ArtistInfo[]

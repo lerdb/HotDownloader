@@ -32,7 +32,7 @@
                     </p>
                 </div>
             </div>
-            <SearchResultList
+            <SongList
                 :songs="songs"
                 v-model:selectedIds="selectedIds"
                 :has-more="hasMore"
@@ -48,7 +48,7 @@
                 <template #empty>
                     <n-empty description="该专辑暂无可用歌曲" />
                 </template>
-            </SearchResultList>
+            </SongList>
             <BatchDownloadBar
                 v-if="selectedIds.length && !selectingAll"
                 :selected-count="selectedIds.length"
@@ -66,9 +66,9 @@ import type { AlbumInfo } from '../types'
 import { fetchAlbumSongs } from '../api/musicApi'
 import { useDownloadActions } from '../composables/useDownloadActions'
 import { useTrackCollection } from '../composables/useTrackCollection'
-import SearchResultList from '../components/search/SearchResultList.vue'
-import BatchDownloadBar from '../components/search/BatchDownloadBar.vue'
-import ArtistNames from '../components/search/ArtistNames.vue'
+import SongList from '../components/music/SongList.vue'
+import BatchDownloadBar from '../components/music/BatchDownloadBar.vue'
+import ArtistNames from '../components/music/ArtistNames.vue'
 import { useMusicNavigation } from '../composables/useMusicNavigation'
 
 const route = useRoute()

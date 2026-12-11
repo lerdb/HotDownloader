@@ -80,8 +80,8 @@
                 <n-button @click="retrySearch">重试</n-button>
             </n-alert>
 
-            <!-- 歌曲搜索结果列表 -->
-            <SearchResultList
+            <!-- 关键词可能匹配大量歌曲。全选只勾选已加载的结果，后续页由用户按需加载。 -->
+            <SongList
                 v-if="
                     searchType === 'song' &&
                     songHasSearched &&
@@ -168,13 +168,13 @@ import SearchBar from '../components/search/SearchBar.vue'
 import SearchHistory from '../components/search/SearchHistory.vue'
 import HotKeywords from '../components/search/HotKeywords.vue'
 import SearchSuggestions from '../components/search/SearchSuggestions.vue'
-import SearchResultList from '../components/search/SearchResultList.vue'
+import SongList from '../components/music/SongList.vue'
 import ArtistSearchResult from '../components/search/ArtistSearchResult.vue'
 import { useArtistSearch } from '../composables/useArtistSearch'
 import AlbumSearchResult from '../components/search/AlbumSearchResult.vue'
 import { useAlbumSearch } from '../composables/useAlbumSearch'
 import PlaylistSearchResult from '../components/search/PlaylistSearchResult.vue'
-import BatchDownloadBar from '../components/search/BatchDownloadBar.vue'
+import BatchDownloadBar from '../components/music/BatchDownloadBar.vue'
 import { useHistoryStore } from '../stores/historyStore'
 import { useDownloadActions } from '../composables/useDownloadActions'
 import { useSongSearch } from '../composables/useSongSearch'
