@@ -493,8 +493,8 @@ Rust:
   typeid                                               1.0.3                          MIT OR Apache-2.0
   typenum                                              1.20.1                         MIT OR Apache-2.0
   uds_windows                                          1.2.1                          MIT
-  umc_qmc                                              0.1.12                         Apache-2.0 OR MIT
-  umc_utils                                            0.1.12                         Apache-2.0 OR MIT
+  umc_qmc                                              0.1.14                         Apache-2.0 OR MIT
+  umc_utils                                            0.1.14                         Apache-2.0 OR MIT
   unicode-ident                                        1.0.27                         (MIT OR Apache-2.0) AND Unicode-3.0
   unicode-segmentation                                 1.13.3                         MIT OR Apache-2.0
   untrusted                                            0.9.0                          ISC

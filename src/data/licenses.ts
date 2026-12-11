@@ -2441,12 +2441,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "umc_qmc",
-        "version": "0.1.12",
+        "version": "0.1.14",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "umc_utils",
-        "version": "0.1.12",
+        "version": "0.1.14",
         "license": "Apache-2.0 OR MIT"
     },
     {
