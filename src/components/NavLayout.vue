@@ -149,7 +149,7 @@ watch(
     () => route.fullPath,
     () => {
         if (route.path !== '/playlist') return
-        const source = router.options.history.state.musicReturnTo
+        const source = window.history.state?.musicReturnTo
         playlistLocation = {
             path: route.path,
             query: { ...route.query },

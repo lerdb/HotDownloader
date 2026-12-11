@@ -85,7 +85,8 @@ export const LOGIN_PLATFORMS: LoginPlatformConfig[] = [
         mark: 'N',
         color: '#c84c4c',
         description: '使用网易云音乐 App 扫码并确认登录',
-        manualHint: '粘贴网易云音乐网页版登录后的 Cookie，需包含 MUSIC_U。',
+        manualHint:
+            '在网页登录网易云音乐后，复制浏览器请求标头里的完整 Cookie，需包含 MUSIC_U。',
         fields: [
             {
                 key: 'cookie',

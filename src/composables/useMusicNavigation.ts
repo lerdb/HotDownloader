@@ -37,8 +37,7 @@ export function useMusicNavigation(defaultBackTarget = '/search') {
         () => route.fullPath,
         () => {
             const source =
-                router.options.history.state.musicReturnTo ??
-                route.query.returnTo
+                window.history.state?.musicReturnTo ?? route.query.returnTo
             backTarget.value = musicBackTarget(source, defaultBackTarget)
         },
         { immediate: true },
@@ -117,7 +116,7 @@ export function useMusicNavigation(defaultBackTarget = '/search') {
     }
 
     function goBack() {
-        if (router.options.history.state.back === backTarget.value) {
+        if (window.history.state?.back === backTarget.value) {
             router.back()
         } else {
             return router.replace(backTarget.value)

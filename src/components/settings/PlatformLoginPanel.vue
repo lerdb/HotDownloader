@@ -57,7 +57,7 @@
                 >
             </div>
         </div>
-        <template v-else-if="statusKnown">
+        <template v-else>
             <div class="login-method" role="group" aria-label="登录方式">
                 <button
                     type="button"

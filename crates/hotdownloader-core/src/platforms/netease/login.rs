@@ -69,13 +69,23 @@ fn generation(state: &mut LoginState, path: &PathBuf) -> u64 {
 }
 fn validate_cookie(cookie: &str) -> Result<(), String> {
     if cookie.len() > 16384
-        || cookie_value(cookie, "MUSIC_U").is_empty()
+        || cookie_value(cookie, "MUSIC_U").trim().is_empty()
         || cookie.bytes().any(|b| !(32..127).contains(&b))
     {
         return Err("请输入包含 MUSIC_U 的有效网易云 Cookie".into());
     }
     Ok(())
 }
+fn imported_cookie(input: &str) -> Result<&str, String> {
+    let input = input.trim();
+    let cookie = match input.split_once(':') {
+        Some((name, value)) if name.eq_ignore_ascii_case("cookie") => value.trim_start_matches(' '),
+        _ => input,
+    };
+    validate_cookie(cookie)?;
+    Ok(cookie)
+}
+
 fn merge_cookie(left: &str, right: &str) -> String {
     let mut map = BTreeMap::new();
     for pair in left.split(';').chain(right.split(';')) {
@@ -88,17 +98,65 @@ fn merge_cookie(left: &str, right: &str) -> String {
         .collect::<Vec<_>>()
         .join("; ")
 }
-async fn account(cookie: &str) -> Result<Value, String> {
-    let data = api("/api/w/nuser/account/get", json!({}), cookie).await?;
-    let uid = data["profile"]["userId"]
+fn account_status(data: &Value) -> Result<Option<Value>, String> {
+    let profile = &data["profile"];
+    let account = &data["account"];
+    let anonymous = account["anonimousUser"].as_bool();
+    if anonymous == Some(true) || (data.get("profile") == Some(&Value::Null) && account.is_null()) {
+        return Ok(None);
+    }
+    let uid = profile["userId"]
         .as_u64()
+        .or_else(|| {
+            if anonymous == Some(false) {
+                account["id"].as_u64()
+            } else {
+                None
+            }
+        })
         .filter(|v| *v > 0)
-        .ok_or("网易云登录已失效，请重新登录")?;
-    Ok(json!({
+        .ok_or("网易云账号接口未返回有效的用户 ID")?;
+    Ok(Some(json!({
         "logged_in": true,
         "userid": uid.to_string(),
-        "nickname": data["profile"]["nickname"].as_str().unwrap_or("")
-    }))
+        "nickname": profile["nickname"].as_str().unwrap_or("")
+    })))
+}
+
+async fn account(cookie: &str) -> Result<Value, String> {
+    let data = api("/api/nuser/account/get", json!({}), cookie).await?;
+    if let Some(status) = account_status(&data)? {
+        return Ok(status);
+    }
+    let data = api("/api/w/nuser/account/get", json!({}), cookie).await?;
+    account_status(&data)?.ok_or_else(|| "网易云登录已失效，请重新登录".into())
+}
+
+async fn refresh_cookie(cookie: String) -> Result<(String, Value), String> {
+    validate_cookie(&cookie)?;
+    if let Ok((_, set)) = request("/api/login/token/refresh", json!({}), &cookie, false).await {
+        if !set.is_empty() {
+            let renewed = merge_cookie(&cookie, &set);
+            if validate_cookie(&renewed).is_ok() {
+                if let Ok(status) = account(&renewed).await {
+                    return Ok((renewed, status));
+                }
+            }
+        }
+    }
+    let status = account(&cookie).await?;
+    Ok((cookie, status))
+}
+
+async fn qr_request(path: &str, mut data: Value, cookie: &str) -> Result<(Value, String), String> {
+    data["type"] = json!(3);
+    request(path, data, cookie, false).await.map_err(|error| {
+        if error.starts_with("网易云请求失败 (8821)") {
+            "当前账号的扫码登录受到网易云风控限制，请在网易云音乐网页版登录后导入 Cookie。".into()
+        } else {
+            error
+        }
+    })
 }
 fn qr_image(url: &str) -> Result<String, String> {
     let code = qrcode::QrCode::new(url.as_bytes()).map_err(|e| e.to_string())?;
@@ -152,22 +210,13 @@ pub async fn execute(
                 let mut state = STATE.lock().await;
                 generation(&mut state, &store.path)
             };
-            let cookie = if action == "manual" {
-                let value = credentials
-                    .ok_or("请填写网易云 Cookie")?
-                    .cookie
-                    .trim()
-                    .to_string();
-                validate_cookie(&value)?;
-                value
+            let (cookie, status) = if action == "manual" {
+                let credentials = credentials.ok_or("请填写网易云 Cookie")?;
+                let cookie = imported_cookie(&credentials.cookie)?;
+                (cookie.to_string(), account(cookie).await?)
             } else {
-                let cookie = store.cookie()?;
-                validate_cookie(&cookie)?;
-                let (_, set) =
-                    request("/api/login/token/refresh", json!({}), &cookie, false).await?;
-                merge_cookie(&cookie, &set)
+                refresh_cookie(store.cookie()?).await?
             };
-            let status = account(&cookie).await?;
             let state = STATE.lock().await;
             if state.generations.get(&store.path) != Some(&current) {
                 return Err("网易云登录操作已被新的操作替代".into());
@@ -184,15 +233,7 @@ pub async fn execute(
                 let mut state = STATE.lock().await;
                 generation(&mut state, &store.path)
             };
-            let (data, cookie) = request(
-                "/api/login/qrcode/unikey",
-                json!({
-                    "type": 1
-                }),
-                "",
-                false,
-            )
-            .await?;
+            let (data, cookie) = qr_request("/api/login/qrcode/unikey", json!({}), "").await?;
             let key = data["unikey"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -235,14 +276,10 @@ pub async fn execute(
                     "status": "expired"
                 }));
             };
-            let (data, set) = request(
+            let (data, set) = qr_request(
                 "/api/login/qrcode/client/login",
-                json!({
-                    "key": session.key,
-                    "type": 1
-                }),
+                json!({ "key": session.key }),
                 &session.cookie,
-                false,
             )
             .await?;
             let code = data["code"].as_u64().unwrap_or(0);
@@ -254,13 +291,14 @@ pub async fn execute(
                 None
             };
             let mut state = STATE.lock().await;
-            if state.generations.get(&store.path) != Some(&session.generation)
-                || !state.sessions.contains_key(session_id)
-            {
+            if state.generations.get(&store.path) != Some(&session.generation) {
+                return Ok(json!({ "status": "expired" }));
+            }
+            let Some(active) = state.sessions.get_mut(session_id) else {
                 return Ok(json!({
                     "status": "expired"
                 }));
-            }
+            };
             match code {
                 803 => {
                     let mut status = status.unwrap();
@@ -279,9 +317,12 @@ pub async fn execute(
                         "status": "expired"
                     }))
                 }
-                801 | 802 => Ok(json!({
-                    "status": if code==802 {"scanned"} else {"waiting"}
-                })),
+                801 | 802 => {
+                    if !set.is_empty() {
+                        active.cookie = merge_cookie(&active.cookie, &set);
+                    }
+                    Ok(json!({ "status": if code == 802 { "scanned" } else { "waiting" } }))
+                }
                 _ => Err("网易云返回未知扫码状态".into()),
             }
         }
@@ -334,5 +375,29 @@ mod tests {
         );
         assert!(validate_cookie("MUSIC_U=abc\r\nHeader: x").is_err());
         assert!(validate_cookie("__csrf=x").is_err());
+        assert_eq!(
+            imported_cookie("cookie: MUSIC_U=new==; __csrf=x").unwrap(),
+            "MUSIC_U=new==; __csrf=x"
+        );
+        assert!(imported_cookie("Cookie:\r\nMUSIC_U=abc").is_err());
+    }
+
+    #[test]
+    fn account_verification_distinguishes_signed_in_users_from_guests() {
+        for data in [
+            json!({ "profile": { "userId": 123, "nickname": "测试用户" } }),
+            json!({ "profile": null, "account": { "id": 123, "anonimousUser": false } }),
+        ] {
+            let status = account_status(&data).unwrap().unwrap();
+            assert_eq!(status["userid"], "123");
+            assert_eq!(status["logged_in"], true);
+        }
+        for data in [
+            json!({ "profile": null, "account": null }),
+            json!({ "profile": null, "account": { "id": 123, "anonimousUser": true } }),
+        ] {
+            assert!(account_status(&data).unwrap().is_none());
+        }
+        assert!(account_status(&json!({"code": 200})).is_err());
     }
 }
