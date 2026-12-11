@@ -11,7 +11,7 @@ use lofty::tag::{ItemKey, Tag, TagType};
 use crate::download::context::TaskContext;
 use crate::download::ports::{DownloadPostprocessor, DownloadProgressSink, PostprocessRequest};
 use crate::download::postprocess::{
-    cover_file_name, lrc_file_name, prepare_assets, PostprocessAssets,
+    cover_file_name, lrc_file_name, prepare_assets, trim_known_flac_footer, PostprocessAssets,
 };
 
 /// 将 LRC 或 ELRC 写在音频旁边，文件扩展名统一为 .lrc。
@@ -206,6 +206,12 @@ pub(crate) fn write_local_assets(
     if let Some(lyrics) = assets.sidecar_lyrics.as_deref() {
         paths.push(write_local_lrc(request.audio_path, lyrics).ok_or("保存歌词文件失败")?);
     }
+    trim_known_flac_footer(request.audio_path, || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(request.audio_path)
+    })?;
     Ok(paths)
 }
 
@@ -633,6 +639,7 @@ mod tests {
     #[tokio::test]
     async fn bilingual_word_times_survive_mp3_and_flac_metadata_and_sidecar() {
         use base64::Engine;
+        use std::io::Write;
         // 使用现有的合成静音音频，验证实际落盘后的标签，避免只验证转换函数。
         let files: [(&str, &[u8]); 2] = [
             (
@@ -686,6 +693,29 @@ mod tests {
                     cover_url: String::new(),
                 },
             };
+            let footer = b"HF<6\x0e\x55\xff\xf0";
+            if extension == "flac" {
+                std::fs::write(&audio, &[bytes, footer].concat()).unwrap();
+                let config = DownloadConfig::from_settings(
+                    &serde_json::json!({}),
+                    directory.to_str().unwrap(),
+                );
+                LocalDownloadPostprocessor
+                    .process(
+                        PostprocessRequest {
+                            context: &context,
+                            audio_path: audio.to_str().unwrap(),
+                            is_saf: false,
+                            saf_file_uri: None,
+                            saf_folder_uri: None,
+                            config: &config,
+                        },
+                        &UnexpectedProgress,
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(std::fs::read(&audio).unwrap(), bytes);
+            }
             // 即使歌曲没有歌词和封面，标题、歌手和专辑仍必须写入。
             write_audio_metadata(&audio, &context, &PostprocessAssets::default()).unwrap();
             assert_eq!(
@@ -731,6 +761,14 @@ mod tests {
                 .await
                 .unwrap();
                 assets.cover_bytes = Some(cover.clone());
+                if extension == "flac" {
+                    std::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&audio)
+                        .unwrap()
+                        .write_all(footer)
+                        .unwrap();
+                }
                 let paths = super::write_local_assets(
                     &PostprocessRequest {
                         context: &context,
@@ -752,6 +790,11 @@ mod tests {
                 assert_eq!(tag.get_strings(&ItemKey::Lyrics).count(), 1);
                 assert_eq!(tag.pictures().len(), 1);
                 assert_eq!(tag.pictures()[0].data(), cover.as_slice());
+                if extension == "flac" {
+                    assert!(std::fs::read(&audio)
+                        .unwrap()
+                        .ends_with(&bytes[bytes.len() - 16..]));
+                }
             }
             std::fs::remove_file(audio.with_extension("lrc")).unwrap();
             std::fs::remove_file(audio).unwrap();

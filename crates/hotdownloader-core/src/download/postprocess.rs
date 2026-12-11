@@ -1,5 +1,7 @@
-//! 下载后的歌词、封面获取与附属文件命名，供普通文件和 SAF 收尾流程共用。
+//! 供普通文件和 SAF 共用的下载收尾逻辑。
 
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use lofty::picture::Picture;
@@ -11,6 +13,50 @@ use crate::platforms::lyric::LyricTracks;
 use crate::platforms::Platform;
 
 pub const POSTPROCESS_FAILED: &str = "下载收尾失败";
+
+/// 在标签和附属文件写入后，移除已知的 8 字节 FLAC 尾部。
+pub fn trim_known_flac_footer(
+    audio_path: &str,
+    open_audio: impl FnOnce() -> io::Result<File>,
+) -> Result<(), String> {
+    const FOOTER_LEN: u64 = 8;
+    const FOOTER_MAGIC: [u8; 4] = [0x0e, 0x55, 0xff, 0xf0];
+    const STREAMINFO_LEN: u8 = 34;
+
+    let is_flac = Path::new(audio_path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("flac"));
+    if !is_flac {
+        return Ok(());
+    }
+
+    let trim = || -> io::Result<()> {
+        let mut file = open_audio()?;
+        let file_len = file.metadata()?.len();
+        let mut header = [0; 8];
+        if file_len <= header.len() as u64 + u64::from(STREAMINFO_LEN) + FOOTER_LEN {
+            return Ok(());
+        }
+        file.read_exact(&mut header)?;
+        // FLAC 标识后必须是 34 字节的 STREAMINFO 块。首字节最高位是最后一块标志。
+        if &header[..4] != b"fLaC" || header[4] & 0x7f != 0 || header[5..] != [0, 0, STREAMINFO_LEN]
+        {
+            return Ok(());
+        }
+
+        let audio_len = file_len - FOOTER_LEN;
+        let mut footer = [0; FOOTER_LEN as usize];
+        file.seek(SeekFrom::Start(audio_len))?;
+        file.read_exact(&mut footer)?;
+        if footer.ends_with(&FOOTER_MAGIC) {
+            file.set_len(audio_len)?;
+        }
+        Ok(())
+    };
+
+    trim().map_err(|error| format!("清理 FLAC 尾部失败: {error}"))
+}
 
 /// 每项资源独立重试，已成功获取的资源不会因另一项失败而重新请求。
 pub(crate) async fn retry_asset<T, F, Fut>(name: &str, mut fetch: F) -> Result<T, String>
@@ -165,6 +211,61 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trim_known_flac_footer_preserves_unrecognized_data() {
+        let flac = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../hotdownloader-server/testdata/audio/silence.flac"
+        ));
+        let mp3 = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../hotdownloader-server/testdata/audio/silence.mp3"
+        ));
+        let footer = b"HF<6\x0e\x55\xff\xf0";
+        let other_footer = b"a58K\x0e\x55\xff\xf0";
+        let directory = std::env::temp_dir().join(format!(
+            "hotdownloader-flac-footer-{:x}",
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+
+        for (name, audio, suffix, should_trim) in [
+            ("known.FLAC", flac.as_slice(), footer.as_slice(), true),
+            ("other.flac", flac.as_slice(), other_footer.as_slice(), true),
+            ("clean.flac", flac.as_slice(), b"", false),
+            (
+                "unknown.flac",
+                flac.as_slice(),
+                b"HF<6\x0e\x55\xff\xf1",
+                false,
+            ),
+            (
+                "embedded.flac",
+                flac.as_slice(),
+                b"HF<6\x0e\x55\xff\xf0\0",
+                false,
+            ),
+            ("short.flac", &flac[..42], footer.as_slice(), false),
+            ("mislabeled.flac", mp3.as_slice(), footer.as_slice(), false),
+            ("other.mp3", mp3.as_slice(), footer.as_slice(), false),
+        ] {
+            let path = directory.join(name);
+            let input = [audio, suffix].concat();
+            std::fs::write(&path, &input).unwrap();
+            trim_known_flac_footer(path.to_str().unwrap(), || {
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&path)
+            })
+            .unwrap();
+            let expected = if should_trim { audio } else { input.as_slice() };
+            assert_eq!(std::fs::read(&path).unwrap(), expected, "{name}");
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(directory).unwrap();
+    }
 
     #[tokio::test]
     async fn transient_asset_failure_retries_but_exhaustion_returns_error() {

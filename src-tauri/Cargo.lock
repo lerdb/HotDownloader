@@ -5357,7 +5357,7 @@ dependencies = [
 
 [[package]]
 name = "umc_qmc"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "byteorder",
  "itertools",
@@ -5369,7 +5369,7 @@ dependencies = [
 
 [[package]]
 name = "umc_utils"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "base64 0.22.1",
  "md-5",

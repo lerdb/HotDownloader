@@ -5,8 +5,11 @@ use hotdownloader_core::adapters::local::postprocess::LocalDownloadPostprocessor
 use hotdownloader_core::download::ports::{
     DownloadPostprocessor, DownloadProgressSink, PostprocessRequest,
 };
-use hotdownloader_core::download::postprocess::{cover_file_name, lrc_file_name, prepare_assets};
+use hotdownloader_core::download::postprocess::{
+    cover_file_name, lrc_file_name, prepare_assets, trim_known_flac_footer,
+};
 use tauri::AppHandle;
+use tauri_plugin_android_fs::{AndroidFsExt, FileAccessMode, FsUri};
 
 use crate::download::task_metadata::write_saf_metadata;
 use crate::download::task_sidecar::write_saf_sidecar_file;
@@ -82,6 +85,15 @@ impl DownloadPostprocessor for TauriDownloadPostprocessor {
                     .ok_or("保存 SAF 歌词失败")?,
                 );
             }
+            trim_known_flac_footer(request.audio_path, || {
+                let uri = request
+                    .saf_file_uri
+                    .ok_or_else(|| std::io::Error::other("SAF 文件 URI 缺失"))?;
+                self.app
+                    .android_fs()
+                    .open_file(&FsUri::from_uri(uri.to_string()), FileAccessMode::ReadWrite)
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+            })?;
             Ok(paths)
         })
     }
