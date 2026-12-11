@@ -74,7 +74,8 @@ function harness(definition, native) {
         const source = absolute.endsWith('.vue')
             ? contents.match(
                   /<script setup lang="ts">([\s\S]*?)<\/script>/,
-              )[1] + '\nexports.view = { routeError, songs, loading };'
+              )[1] +
+              '\nexports.view = { routeError, songs, loading, selectedIds, selectingAll, loadAndSelectAll };'
             : contents
         const { outputText } = ts.transpileModule(source, {
             compilerOptions: {
@@ -337,5 +338,39 @@ for (const native of [false, true]) {
         assert.match(view.routeError.value, /个人歌单地址无效/)
         assert.equal(h.requests.length, 1)
         assert.equal(view.songs.value.length, 0)
+    })
+
+    test(`${transport}: destroying playlist detail stops loading and selecting subsequent pages`, async (t) => {
+        const h = harness(definitions[0], native)
+        t.after(() => h.scope.stop())
+        const view = h.openPlaylistView({ platform: 'qqmusic', id: '123' })
+        const playlist = { id: '123', songCount: 3 }
+        h.requests[0].resolve({
+            playlist,
+            songs: [item('first')],
+            has_more: true,
+        })
+        await new Promise((resolve) => setImmediate(resolve))
+        view.selectedIds.value = ['first']
+        const loadingAll = view.loadAndSelectAll()
+        assert.equal(view.selectingAll.value, true)
+        assert.equal(h.requests[1].args.page, 2)
+
+        h.scope.stop()
+        h.requests[1].resolve({
+            playlist,
+            songs: [item('late')],
+            has_more: true,
+        })
+        await new Promise((resolve) => setImmediate(resolve))
+
+        assert.deepEqual(
+            h.requests.map(({ args }) => args.page),
+            [1, 2],
+        )
+        await loadingAll
+        assert.equal(view.selectingAll.value, false)
+        assert.equal(view.songs.value.length, 0)
+        assert.equal(view.selectedIds.value.length, 0)
     })
 }

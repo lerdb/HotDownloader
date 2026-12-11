@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 import type { SongInfo } from '../types'
 import { usePagedList } from './usePagedList'
 
@@ -67,6 +67,9 @@ export function useTrackCollection<T = never>() {
             if (request === generation) selectingAll.value = false
         }
     }
+
+    // 销毁详情时使在途响应失效，并停止请求后续曲目。
+    onScopeDispose(reset, true)
 
     return {
         ...pages,
