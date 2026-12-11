@@ -164,7 +164,11 @@ async function loadDetail(force = false) {
                   page,
               )
             : await fetchPlaylistSongs(platform, id.trim(), page)
-        return { ...result, metadata: result.playlist }
+        return {
+            ...result,
+            total: result.playlist.songCount,
+            metadata: result.playlist,
+        }
     })
 }
 

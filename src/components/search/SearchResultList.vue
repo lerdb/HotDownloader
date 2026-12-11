@@ -10,7 +10,7 @@
                     "
                     @update:checked="toggleAll"
                 >
-                    {{ selectingAll ? '正在加载全部曲目…' : '全选' }}
+                    {{ selectionLabel }}
                 </n-checkbox>
                 <span class="count-text"
                     >已选 {{ selectedIds.length }} / {{ songs.length }} 首</span
@@ -46,6 +46,14 @@
             </div>
         </slot>
 
+        <n-alert
+            v-if="pageError"
+            class="page-error"
+            type="error"
+            title="加载后续歌曲失败"
+        >
+            {{ pageError }}
+        </n-alert>
         <LoadMoreButton
             v-if="hasMore"
             :loading="loadingMore"
@@ -57,18 +65,18 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NCheckbox, NEmpty, NButton } from 'naive-ui'
+import { NAlert, NCheckbox, NEmpty, NButton } from 'naive-ui'
 import type { ArtistReference, SongInfo } from '../../types'
 import SongItem from './SongItem.vue'
 import LoadMoreButton from './LoadMoreButton.vue'
 
-// hasMore/loadingMore 由父组件 SearchView 传入，控制分页加载按钮显示与加载状态
 const props = withDefaults(
     defineProps<{
         songs: SongInfo[]
         selectedIds: string[]
         hasMore?: boolean
         loadingMore?: boolean
+        pageError?: string
         selectAll?: (checked: boolean) => void
         selectingAll?: boolean
     }>(),
@@ -89,6 +97,10 @@ const emit = defineEmits<{
 }>()
 
 const selectedIdSet = computed(() => new Set(props.selectedIds))
+const selectionLabel = computed(() => {
+    if (props.selectingAll) return '正在加载全部曲目…'
+    return props.selectAll ? '全选' : '全选已加载'
+})
 
 const isAllSelected = computed(
     () =>
@@ -145,6 +157,10 @@ function toggleSelect(songMid: string, selected: boolean) {
     display: flex;
     flex-direction: column;
     gap: 10px;
+}
+
+.page-error {
+    margin-top: 12px;
 }
 
 .empty-result {

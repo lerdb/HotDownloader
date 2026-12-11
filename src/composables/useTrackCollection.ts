@@ -4,7 +4,14 @@ import { usePagedList } from './usePagedList'
 
 const PAGE_SIZE = 30
 
-export function useTrackCollection<T extends { songCount: number }>() {
+interface TrackPage<T> {
+    songs: SongInfo[]
+    total: number
+    metadata?: T
+    has_more?: boolean
+}
+
+export function useTrackCollection<T = never>() {
     const pages = usePagedList<SongInfo, T>((song) => song.mid)
     const selectedIds = ref<string[]>([])
     const selectingAll = ref(false)
@@ -17,23 +24,17 @@ export function useTrackCollection<T extends { songCount: number }>() {
         selectingAll.value = false
     }
 
-    function start(
-        fetchPage: (page: number) => Promise<{
-            metadata: T
-            songs: SongInfo[]
-            has_more?: boolean
-        }>,
-    ) {
+    function start(fetchPage: (page: number) => Promise<TrackPage<T>>) {
         reset()
-        let completeResult: { metadata: T; songs: SongInfo[] } | undefined
+        let completeResult: TrackPage<T> | undefined
         return pages.start(async (page) => {
             const result = completeResult ?? (await fetchPage(page))
-            const { metadata, songs } = result
-            if ('has_more' in result && typeof result.has_more === 'boolean') {
+            const { metadata, songs, total } = result
+            if (typeof result.has_more === 'boolean') {
                 return {
                     metadata,
                     items: songs,
-                    total: metadata.songCount,
+                    total,
                     hasMore: result.has_more,
                 }
             }
@@ -44,7 +45,7 @@ export function useTrackCollection<T extends { songCount: number }>() {
             return {
                 metadata,
                 items: songs.slice(end - PAGE_SIZE, end),
-                total: metadata.songCount,
+                total,
                 hasMore: end < songs.length,
             }
         })

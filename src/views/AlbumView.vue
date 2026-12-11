@@ -37,6 +37,7 @@
                 v-model:selectedIds="selectedIds"
                 :has-more="hasMore"
                 :loading-more="loading"
+                :page-error="error"
                 :selecting-all="selectingAll"
                 :select-all="toggleAll"
                 @load-more="loadMore"
@@ -48,9 +49,6 @@
                     <n-empty description="该专辑暂无可用歌曲" />
                 </template>
             </SearchResultList>
-            <n-alert v-if="error" type="error" title="加载后续歌曲失败">
-                {{ error }}
-            </n-alert>
             <BatchDownloadBar
                 v-if="selectedIds.length && !selectingAll"
                 :selected-count="selectedIds.length"
@@ -99,6 +97,7 @@ function loadAlbum() {
         const result = await fetchAlbumSongs(query.platform, query.id, page)
         return {
             ...result,
+            total: result.album.songCount,
             metadata: {
                 ...result.album,
                 name:

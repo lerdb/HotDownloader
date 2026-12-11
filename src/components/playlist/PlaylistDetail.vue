@@ -44,6 +44,7 @@
                 :selected-ids="selectedIds"
                 :has-more="hasMore"
                 :loading-more="loadingMore"
+                :page-error="pageError"
                 :selecting-all="selectingAll"
                 :select-all="selectAll"
                 @update:selected-ids="emit('update:selectedIds', $event)"
@@ -58,9 +59,6 @@
                     <n-empty description="该歌单暂无可用歌曲" />
                 </template>
             </SearchResultList>
-            <n-alert v-if="pageError" type="error" title="加载后续歌曲失败">
-                {{ pageError }}
-            </n-alert>
             <BatchDownloadBar
                 v-if="selectedIds.length && !selectingAll"
                 :selected-count="selectedIds.length"
