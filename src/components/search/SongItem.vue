@@ -2,6 +2,7 @@
     <div class="song-item" :class="{ 'is-selected': selected }">
         <n-checkbox
             :checked="selected"
+            :disabled="selectionDisabled"
             @update:checked="$emit('toggleSelect', $event)"
         />
         <div class="cover-wrapper">
@@ -99,6 +100,7 @@ const player = usePlayerStore()
 const props = defineProps<{
     song: SongInfo
     selected: boolean
+    selectionDisabled?: boolean
 }>()
 
 defineEmits<{

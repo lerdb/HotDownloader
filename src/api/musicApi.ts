@@ -96,6 +96,7 @@ export async function fetchSuggestions(
 export async function fetchPlaylistSongs(
     platform: string,
     input: string,
+    page?: number,
 ): Promise<PlaylistSongsResponse> {
     const parsed = await musicCall<PlaylistSongsResponse>(
         'fetch_playlist_songs',
@@ -103,6 +104,7 @@ export async function fetchPlaylistSongs(
         {
             platform,
             input,
+            page,
         },
     )
     // 为返回的歌曲补充平台信息
@@ -134,11 +136,12 @@ export async function fetchCreatedPlaylistSongs(
     id: string,
     dirid: string,
     platform = 'qqmusic',
+    page?: number,
 ): Promise<PlaylistSongsResponse> {
     const parsed = await musicCall<PlaylistSongsResponse>(
         'fetch_created_playlist_songs',
         'playlists/created/fetch',
-        { platform, id, dirid },
+        { platform, id, dirid, page },
     )
     parsed.songs = parsed.songs.map((song) => ({
         ...song,
@@ -374,6 +377,7 @@ export async function searchAlbums(
 export async function fetchAlbumSongs(
     platform: string,
     id: string,
+    page?: number,
 ): Promise<AlbumSongsResponse> {
     const result = await musicCall<AlbumSongsResponse>(
         'fetch_album_songs',
@@ -381,6 +385,7 @@ export async function fetchAlbumSongs(
         {
             platform,
             id,
+            page,
         },
     )
     result.songs = result.songs.map((song) => ({

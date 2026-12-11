@@ -10,25 +10,32 @@ pub async fn fetch_playlist_songs(
     app: AppHandle,
     platform: String,
     input: String,
+    page: Option<u32>,
 ) -> Result<String, String> {
+    if page == Some(0) {
+        return Err("无效的分页参数".into());
+    }
     let p = platform.parse::<Platform>()?;
     // 歌单解析需要用户设置的歌手分隔符，具体请求无需接触 AppHandle。
     let separator = get_artist_separator(&app);
     match p {
         Platform::Netease => {
-            platforms::netease::playlist::fetch_playlist_songs(
+            platforms::netease::playlist::fetch_playlist_songs_page(
                 &separator,
                 input,
                 &super::login::netease_store(&app)?.cookie()?,
+                page,
             )
             .await
         }
         Platform::QqMusic => {
-            platforms::qqmusic::playlist::fetch_playlist_songs(&separator, input).await
+            platforms::qqmusic::playlist::fetch_playlist_songs_page(&separator, input, page).await
         }
-        Platform::Kuwo => platforms::kuwo::playlist::fetch_playlist_songs(&separator, input).await,
+        Platform::Kuwo => {
+            platforms::kuwo::playlist::fetch_playlist_songs_page(&separator, input, page).await
+        }
         Platform::Kugou => {
-            platforms::kugou::playlist::fetch_playlist_songs(&separator, input).await
+            platforms::kugou::playlist::fetch_playlist_songs_page(&separator, input, page).await
         }
     }
 }
@@ -100,32 +107,40 @@ pub async fn fetch_created_playlist_songs(
     platform: Option<String>,
     id: String,
     dirid: String,
+    page: Option<u32>,
 ) -> Result<String, String> {
+    if page == Some(0) {
+        return Err("无效的分页参数".into());
+    }
     match platform
         .as_deref()
         .unwrap_or("qqmusic")
         .parse::<Platform>()?
     {
         Platform::Netease => {
-            return platforms::netease::playlist::fetch_playlist_songs(
+            return platforms::netease::playlist::fetch_playlist_songs_page(
                 &get_artist_separator(&app),
                 id,
                 &super::login::netease_store(&app)?.cookie()?,
+                page,
             )
             .await
         }
         Platform::QqMusic => {}
         Platform::Kugou => {
-            return platforms::kugou::playlist::fetch_created_playlist_songs(
+            return platforms::kugou::playlist::fetch_created_playlist_songs_page(
                 &super::login::kugou_store(&app)?,
                 &get_artist_separator(&app),
                 id,
+                page,
             )
             .await
         }
         _ => return Err("该平台暂不支持个人歌单".into()),
     }
     let separator = get_artist_separator(&app);
-    crate::platforms::qqmusic::login::fetch_created_playlist_songs(&app, &separator, id, dirid)
-        .await
+    crate::platforms::qqmusic::login::fetch_created_playlist_songs(
+        &app, &separator, id, dirid, page,
+    )
+    .await
 }

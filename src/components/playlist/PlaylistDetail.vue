@@ -39,53 +39,40 @@
                 </div>
             </div>
 
-            <template v-if="songs.length">
-                <div class="list-header">
-                    <n-checkbox
-                        :checked="isAllSelected"
-                        :indeterminate="isIndeterminate"
-                        @update:checked="
-                            (checked) => emit('toggle-all', checked)
-                        "
-                    >
-                        全选
-                    </n-checkbox>
-                    <span class="count-text">
-                        已选 {{ selectedIds.length }} / {{ songs.length }} 首
-                    </span>
-                </div>
-                <div class="song-items">
-                    <SongItem
-                        v-for="song in songs"
-                        :key="song.mid"
-                        :song="song"
-                        :selected="selectedIds.includes(song.mid)"
-                        @toggle-select="
-                            (selected) =>
-                                emit('toggle-select', song.mid, selected)
-                        "
-                        @download="(item) => emit('download', item)"
-                        @click-artist="
-                            (platform, artist) =>
-                                emit('click-artist', platform, artist)
-                        "
-                        @click-album="(item) => emit('click-album', item)"
-                    />
-                </div>
-                <BatchDownloadBar
-                    v-if="selectedIds.length > 0"
-                    :selected-count="selectedIds.length"
-                    @batch-download="emit('batch-download')"
-                />
-            </template>
-            <n-empty v-else description="该歌单暂无可用歌曲" />
+            <SearchResultList
+                :songs="songs"
+                :selected-ids="selectedIds"
+                :has-more="hasMore"
+                :loading-more="loadingMore"
+                :selecting-all="selectingAll"
+                :select-all="selectAll"
+                @update:selected-ids="emit('update:selectedIds', $event)"
+                @load-more="emit('load-more')"
+                @download="emit('download', $event)"
+                @click-artist="
+                    (platform, artist) => emit('click-artist', platform, artist)
+                "
+                @click-album="emit('click-album', $event)"
+            >
+                <template #empty>
+                    <n-empty description="该歌单暂无可用歌曲" />
+                </template>
+            </SearchResultList>
+            <n-alert v-if="pageError" type="error" title="加载后续歌曲失败">
+                {{ pageError }}
+            </n-alert>
+            <BatchDownloadBar
+                v-if="selectedIds.length && !selectingAll"
+                :selected-count="selectedIds.length"
+                @batch-download="emit('batch-download')"
+            />
         </template>
     </div>
 </template>
 
 <script setup lang="ts">
-import { NAlert, NButton, NCheckbox, NEmpty, NSpin } from 'naive-ui'
-import SongItem from '../search/SongItem.vue'
+import { NAlert, NButton, NEmpty, NSpin } from 'naive-ui'
+import SearchResultList from '../search/SearchResultList.vue'
 import BatchDownloadBar from '../search/BatchDownloadBar.vue'
 import type { ArtistReference, PlaylistInfo, SongInfo } from '../../types'
 import { formatPlayCount } from '../../utils/format'
@@ -98,8 +85,11 @@ defineProps<{
     playlist: PlaylistInfo | null
     songs: SongInfo[]
     selectedIds: string[]
-    isAllSelected: boolean
-    isIndeterminate: boolean
+    hasMore: boolean
+    loadingMore: boolean
+    pageError: string
+    selectingAll: boolean
+    selectAll: (checked: boolean) => void
     canMonitor?: boolean
 }>()
 
@@ -107,8 +97,8 @@ const emit = defineEmits<{
     (e: 'back'): void
     (e: 'monitor'): void
     (e: 'retry'): void
-    (e: 'toggle-all', checked: boolean): void
-    (e: 'toggle-select', songMid: string, selected: boolean): void
+    (e: 'update:selectedIds', ids: string[]): void
+    (e: 'load-more'): void
     (e: 'download', song: SongInfo): void
     (e: 'click-artist', platform: string, artist: ArtistReference): void
     (e: 'click-album', song: SongInfo): void
@@ -177,24 +167,6 @@ const emit = defineEmits<{
 
 .monitor-button {
     margin-top: 12px;
-}
-
-.list-header {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-
-.count-text {
-    font-size: 13px;
-    color: var(--color-text-secondary);
-}
-
-.song-items {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
 }
 
 @media (max-width: 767px) {

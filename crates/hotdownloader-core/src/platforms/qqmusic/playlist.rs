@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::login::LoginCredentialStore;
 use super::parser::parse_song;
-use crate::platforms::CLIENT;
+use crate::platforms::{CLIENT, TRACK_PAGE_SIZE};
 
 /// 个人歌单只使用后端保存的登录态，客户端不能指定其他用户的 UIN。
 fn login_auth(store: &dyn LoginCredentialStore) -> Result<(String, String), String> {
@@ -181,17 +181,32 @@ pub async fn fetch_created_playlist_songs(
     id: String,
     dirid: String,
 ) -> Result<String, String> {
+    fetch_created_playlist_songs_page(store, separator, id, dirid, None).await
+}
+
+pub async fn fetch_created_playlist_songs_page(
+    store: &dyn LoginCredentialStore,
+    separator: &str,
+    id: String,
+    dirid: String,
+    requested_page: Option<u32>,
+) -> Result<String, String> {
     let (uin, authst) = login_auth(store)?;
     let id = id.parse::<u64>().map_err(|_| "歌单 ID 无效")?;
     let dirid = dirid.parse::<u64>().map_err(|_| "歌单目录 ID 无效")?;
     if id == 0 && dirid == 0 {
         return Err("歌单 ID 和目录 ID 不能同时为空".into());
     }
-    let mut offset = 0_u64;
+    let limit = if requested_page.is_some() {
+        TRACK_PAGE_SIZE
+    } else {
+        100
+    };
+    let mut offset = u64::from(requested_page.unwrap_or(1) - 1) * limit;
     let mut songs = Vec::new();
     let mut playlist = None;
 
-    // 详情接口按偏移量分页；一次读取完整歌单供现有批量下载逻辑使用。
+    // 监控需要完整快照，详情页只读取请求的那一页。
     loop {
         let data = music_api_call(
             "music.srfDissInfo.DissInfo",
@@ -201,7 +216,7 @@ pub async fn fetch_created_playlist_songs(
                 "dirid": dirid,
                 "tag": true,
                 "song_begin": offset,
-                "song_num": 100,
+                "song_num": limit,
                 "userinfo": true,
                 "orderlist": true,
                 "onlysonglist": false,
@@ -240,6 +255,18 @@ pub async fn fetch_created_playlist_songs(
             if let Some(parsed) = parse_song(song, separator) {
                 songs.push(parsed);
             }
+        }
+        if requested_page.is_some() {
+            let playlist = playlist.ok_or("QQ 音乐响应缺少歌单信息")?;
+            let received = page.len() as u64;
+            let has_more = data["hasmore"].as_u64() == Some(1)
+                || offset + received < playlist["songCount"].as_u64().unwrap_or(0);
+            if received < limit && has_more {
+                return Err("QQ 音乐歌单分页返回的歌曲不完整".into());
+            }
+            return Ok(
+                json!({"playlist": playlist, "songs": songs, "has_more": has_more}).to_string(),
+            );
         }
         offset += page.len() as u64;
         let total = data["total_song_num"].as_u64().unwrap_or(offset);
@@ -316,12 +343,20 @@ fn extract_playlist_id(input: &str) -> Result<String, String> {
 /// - `Ok(String)`：JSON 字符串，包含 `playlist`（歌单信息）和 `songs`（歌曲列表数组）两个字段。
 /// - `Err(String)`：错误信息，例如 ID 提取失败、接口错误、解析失败等。
 pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<String, String> {
+    fetch_playlist_songs_page(separator, input, None).await
+}
+
+pub async fn fetch_playlist_songs_page(
+    separator: &str,
+    input: String,
+    page: Option<u32>,
+) -> Result<String, String> {
     // 从输入中提取歌单 ID
     let disstid = extract_playlist_id(&input)?;
 
     // 构建请求 URL
     let base_url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg";
-    let url = Url::parse_with_params(
+    let mut url = Url::parse_with_params(
         base_url,
         &[
             ("type", "1"),
@@ -341,6 +376,13 @@ pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<Stri
         ],
     )
     .map_err(|e| format!("URL 构建失败: {}", e))?;
+
+    let offset = u64::from(page.unwrap_or(1) - 1) * TRACK_PAGE_SIZE;
+    if page.is_some() {
+        url.query_pairs_mut()
+            .append_pair("song_begin", &offset.to_string())
+            .append_pair("song_num", &TRACK_PAGE_SIZE.to_string());
+    }
 
     // 发送 GET 请求
     let resp = CLIENT
@@ -404,7 +446,21 @@ pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<Stri
         }
     }
 
-    playlist_result(playlist, songs, songlist.len() as u64)
+    let raw_count = songlist.len() as u64;
+    if page.is_some() && raw_count <= TRACK_PAGE_SIZE {
+        let total = playlist["songCount"].as_u64().unwrap_or(0);
+        if raw_count < TRACK_PAGE_SIZE && offset + raw_count < total {
+            return Err("QQ 音乐歌单分页返回的歌曲不完整".into());
+        }
+        return Ok(json!({
+            "playlist": playlist,
+            "songs": songs,
+            "has_more": offset + raw_count < total
+        })
+        .to_string());
+    }
+    // 接口若直接返回完整列表，沿用完整性检查并交给页面分批显示。
+    playlist_result(playlist, songs, raw_count)
 }
 
 /// 搜索 QQ 音乐歌单。

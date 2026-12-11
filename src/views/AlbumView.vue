@@ -1,10 +1,10 @@
 <template>
     <div class="album-view">
         <n-button @click="goBack">{{ backLabel }}</n-button>
-        <div v-if="loading" class="loading">
-            <n-spin size="medium" description="正在获取专辑全部歌曲…" />
+        <div v-if="loading && !loaded" class="loading">
+            <n-spin size="medium" description="正在获取专辑歌曲…" />
         </div>
-        <n-alert v-else-if="error" type="error" title="获取专辑失败">
+        <n-alert v-else-if="error && !loaded" type="error" title="获取专辑失败">
             {{ error }}
             <n-button @click="loadAlbum">重试</n-button>
         </n-alert>
@@ -33,16 +33,26 @@
                 </div>
             </div>
             <SearchResultList
-                v-if="songs.length"
                 :songs="songs"
                 v-model:selectedIds="selectedIds"
+                :has-more="hasMore"
+                :loading-more="loading"
+                :selecting-all="selectingAll"
+                :select-all="toggleAll"
+                @load-more="loadMore"
                 @download="downloadSingle"
                 @click-artist="openRelatedArtist"
                 @click-album="openSongAlbum"
-            />
-            <n-empty v-else description="该专辑暂无可用歌曲" />
+            >
+                <template #empty>
+                    <n-empty description="该专辑暂无可用歌曲" />
+                </template>
+            </SearchResultList>
+            <n-alert v-if="error" type="error" title="加载后续歌曲失败">
+                {{ error }}
+            </n-alert>
             <BatchDownloadBar
-                v-if="selectedIds.length"
+                v-if="selectedIds.length && !selectingAll"
                 :selected-count="selectedIds.length"
                 @batch-download="downloadSelected"
             />
@@ -51,12 +61,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NSpin, NAlert, NEmpty } from 'naive-ui'
-import type { AlbumInfo, SongInfo } from '../types'
+import type { AlbumInfo } from '../types'
 import { fetchAlbumSongs } from '../api/musicApi'
 import { useDownloadActions } from '../composables/useDownloadActions'
+import { useTrackCollection } from '../composables/useTrackCollection'
 import SearchResultList from '../components/search/SearchResultList.vue'
 import BatchDownloadBar from '../components/search/BatchDownloadBar.vue'
 import ArtistNames from '../components/search/ArtistNames.vue'
@@ -67,49 +78,48 @@ const { openRelatedArtist, openSongAlbum, goBack, backLabel } =
     useMusicNavigation()
 const query = { ...route.query }
 const platform = typeof query.platform === 'string' ? query.platform : ''
-const album = ref<AlbumInfo | null>(null)
-const songs = ref<SongInfo[]>([])
-const selectedIds = ref<string[]>([])
-const loading = ref(false)
-const error = ref('')
+const {
+    metadata: album,
+    items: songs,
+    selectedIds,
+    loading,
+    loaded,
+    error,
+    hasMore,
+    selectingAll,
+    toggleAll,
+    start,
+    loadMore,
+} = useTrackCollection<AlbumInfo>()
 const { downloadSingle, batchDownload } = useDownloadActions()
-async function loadAlbum() {
-    if (loading.value) return
-    album.value = null
-    songs.value = []
-    selectedIds.value = []
-    error.value = ''
-    loading.value = true
-    try {
+function loadAlbum() {
+    return start(async (page) => {
         if (typeof query.platform !== 'string' || typeof query.id !== 'string')
             throw new Error('缺少专辑信息，请返回搜索重新选择')
-        const result = await fetchAlbumSongs(query.platform, query.id)
-        album.value = {
-            ...result.album,
-            name:
-                result.album.name ||
-                (typeof query.name === 'string' ? query.name : ''),
-            artist:
-                result.album.artist ||
-                (typeof query.artist === 'string' ? query.artist : ''),
-            publishDate:
-                result.album.publishDate ||
-                (typeof query.date === 'string' ? query.date : ''),
+        const result = await fetchAlbumSongs(query.platform, query.id, page)
+        return {
+            ...result,
+            metadata: {
+                ...result.album,
+                name:
+                    result.album.name ||
+                    (typeof query.name === 'string' ? query.name : ''),
+                artist:
+                    result.album.artist ||
+                    (typeof query.artist === 'string' ? query.artist : ''),
+                publishDate:
+                    result.album.publishDate ||
+                    (typeof query.date === 'string' ? query.date : ''),
+            },
         }
-        songs.value = result.songs
-    } catch (e) {
-        error.value = String(e)
-    } finally {
-        loading.value = false
-    }
+    })
 }
 
 onMounted(loadAlbum)
 
 function downloadSelected() {
-    batchDownload(
-        songs.value.filter((song) => selectedIds.value.includes(song.mid)),
-    )
+    const selected = new Set(selectedIds.value)
+    batchDownload(songs.value.filter((song) => selected.has(song.mid)))
 }
 </script>
 

@@ -13,6 +13,8 @@ pub mod lyric;
 pub mod netease;
 pub mod qqmusic;
 
+const TRACK_PAGE_SIZE: u64 = 30;
+
 /// 平台查询复用短超时 HTTP 客户端；与大文件流下载客户端分开。
 pub(crate) static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()

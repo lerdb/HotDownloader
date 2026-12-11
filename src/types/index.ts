@@ -178,10 +178,10 @@ export interface PlaylistInfo {
     playCount: number
 }
 
-// 歌单接口完整返回
 export interface PlaylistSongsResponse {
     playlist: PlaylistInfo
     songs: SongInfo[]
+    has_more?: boolean
 }
 
 // 歌单搜索结果项
@@ -385,6 +385,7 @@ export interface AlbumSearchResponse {
 export interface AlbumSongsResponse {
     album: AlbumInfo
     songs: SongInfo[]
+    has_more?: boolean
 }
 
 export interface ArtistInfo {

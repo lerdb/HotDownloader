@@ -103,12 +103,22 @@ pub async fn fetch_playlist_songs(
     input: String,
     cookie: &str,
 ) -> Result<String, String> {
+    fetch_playlist_songs_page(separator, input, cookie, None).await
+}
+
+pub async fn fetch_playlist_songs_page(
+    separator: &str,
+    input: String,
+    cookie: &str,
+    page: Option<u32>,
+) -> Result<String, String> {
     let id = resolve_playlist_id(&input).await?;
+    let limit = crate::platforms::TRACK_PAGE_SIZE as usize;
     let data = api(
         "/api/v6/playlist/detail",
         json!({
             "id": id,
-            "n": 100000,
+            "n": if page.is_some() { limit } else { 100000 },
             "s": 0
         }),
         cookie,
@@ -122,13 +132,22 @@ pub async fn fetch_playlist_songs(
     let tracks = detail["trackIds"]
         .as_array()
         .ok_or("网易云歌单缺少完整歌曲 ID 列表，请检查登录或访问权限")?;
-    let ids: Vec<_> = tracks.iter().filter_map(|v| v["id"].as_u64()).collect();
+    let offset = page.map_or(0, |page| (page as usize - 1).saturating_mul(limit));
+    let end = offset.saturating_add(limit);
+    let rows = match page {
+        Some(_) => tracks.get(offset..end.min(tracks.len())).unwrap_or(&[]),
+        None => tracks,
+    };
+    let ids: Vec<_> = rows.iter().filter_map(|v| v["id"].as_u64()).collect();
     let songs = song::fetch_details(&ids, separator, cookie).await?;
-    Ok(json!({
+    let mut result = json!({
         "playlist": playlist(detail),
         "songs": songs
-    })
-    .to_string())
+    });
+    if page.is_some() {
+        result["has_more"] = json!(end < tracks.len());
+    }
+    Ok(result.to_string())
 }
 
 pub async fn fetch_created_playlists(cookie: &str) -> Result<String, String> {

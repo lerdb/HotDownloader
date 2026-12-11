@@ -90,6 +90,14 @@ fn parse_album_song(item: &Value, separator: &str, cover: &Value) -> Option<Valu
 /// - `Ok(String)`: 包含 `album` 和 `songs` 的 JSON 字符串。
 /// - `Err(String)`: 参数无效、请求失败或分页异常。
 pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, String> {
+    fetch_album_songs_page(separator, id, None).await
+}
+
+pub async fn fetch_album_songs_page(
+    separator: &str,
+    id: String,
+    requested_page: Option<u32>,
+) -> Result<String, String> {
     // 酷我专辑 ID 必须是正整数
     if id.parse::<u64>().ok().filter(|n| *n > 0).is_none() {
         return Err("无效的专辑 ID".into());
@@ -99,16 +107,22 @@ pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, St
     let mut album = Value::Null;
     // 按歌曲 id 去重
     let mut seen = std::collections::HashSet::new();
-    let mut received = 0;
+    let limit = if requested_page.is_some() {
+        crate::platforms::TRACK_PAGE_SIZE
+    } else {
+        100
+    };
+    let start = u64::from(requested_page.unwrap_or(1) - 1);
+    let mut received = start * limit;
 
     // 最多循环 1000 页，防止异常情况下无限翻页
-    for page in 0..1000 {
+    for page in start..start + 1000 {
         // 酷我搜索接口采用 GET + query 参数，分页 pn 从 0 开始
         let response = CLIENT
             .get("http://search.kuwo.cn/r.s")
             .query(&[
                 ("pn", page.to_string()),
-                ("rn", "100".into()),
+                ("rn", limit.to_string()),
                 ("albumid", id.clone()),
                 ("stype", "albuminfo".into()),
                 ("sortby", "0".into()),
@@ -170,12 +184,15 @@ pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, St
         }
 
         // 已取完所有歌曲，返回专辑和歌曲列表
-        if received >= total {
-            return Ok(json!({
+        if requested_page.is_some() || received >= total {
+            let mut result = json!({
                 "album": album,
                 "songs": songs
-            })
-            .to_string());
+            });
+            if requested_page.is_some() {
+                result["has_more"] = json!((page + 1) * limit < total);
+            }
+            return Ok(result.to_string());
         }
     }
 

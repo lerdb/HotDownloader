@@ -1,14 +1,16 @@
 import { ref, shallowRef } from 'vue'
 
-interface Page<T> {
+interface Page<T, M> {
     items: T[]
     total: number
     hasMore: boolean
+    metadata?: M
 }
 
 /** 独立维护分页、失败重试及过期请求，适用于歌手的歌曲和专辑列表。 */
-export function usePagedList<T>(key: (item: T) => string) {
+export function usePagedList<T, M = never>(key: (item: T) => string) {
     const items = shallowRef<T[]>([])
+    const metadata = shallowRef<M | null>(null)
     const total = ref<number | null>(null)
     const loading = ref(false)
     const hasMore = ref(false)
@@ -16,11 +18,12 @@ export function usePagedList<T>(key: (item: T) => string) {
     const error = ref('')
     let page = 0
     let generation = 0
-    let fetcher: ((page: number) => Promise<Page<T>>) | null = null
+    let fetcher: ((page: number) => Promise<Page<T, M>>) | null = null
 
     function reset() {
         generation++
         items.value = []
+        metadata.value = null
         total.value = null
         loading.value = loaded.value = hasMore.value = false
         error.value = ''
@@ -48,6 +51,9 @@ export function usePagedList<T>(key: (item: T) => string) {
                 }),
             ]
             total.value = result.total
+            if (!loaded.value && result.metadata !== undefined) {
+                metadata.value = result.metadata
+            }
             hasMore.value = result.hasMore
             loaded.value = true
             page++
@@ -58,7 +64,7 @@ export function usePagedList<T>(key: (item: T) => string) {
         }
     }
 
-    function start(loader: (page: number) => Promise<Page<T>>) {
+    function start(loader: (page: number) => Promise<Page<T, M>>) {
         reset()
         fetcher = loader
         return loadMore()
@@ -66,6 +72,7 @@ export function usePagedList<T>(key: (item: T) => string) {
 
     return {
         items,
+        metadata,
         total,
         loading,
         hasMore,

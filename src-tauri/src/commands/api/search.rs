@@ -100,7 +100,11 @@ pub async fn fetch_album_songs(
     app: AppHandle,
     platform: String,
     id: String,
+    page: Option<u32>,
 ) -> Result<String, String> {
+    if page == Some(0) {
+        return Err("无效的分页参数".into());
+    }
     let separator = get_artist_separator(&app);
     match platform.parse::<Platform>()? {
         Platform::Netease => {
@@ -111,9 +115,15 @@ pub async fn fetch_album_songs(
             )
             .await
         }
-        Platform::QqMusic => platforms::qqmusic::album::fetch_album_songs(&separator, id).await,
-        Platform::Kuwo => platforms::kuwo::album::fetch_album_songs(&separator, id).await,
-        Platform::Kugou => platforms::kugou::album::fetch_album_songs(&separator, id).await,
+        Platform::QqMusic => {
+            platforms::qqmusic::album::fetch_album_songs_page(&separator, id, page).await
+        }
+        Platform::Kuwo => {
+            platforms::kuwo::album::fetch_album_songs_page(&separator, id, page).await
+        }
+        Platform::Kugou => {
+            platforms::kugou::album::fetch_album_songs_page(&separator, id, page).await
+        }
     }
 }
 

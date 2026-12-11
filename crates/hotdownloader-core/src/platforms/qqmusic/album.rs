@@ -16,19 +16,31 @@ use serde_json::{json, Value};
 /// - `Ok(String)`: 包含 `album` 和 `songs` 的 JSON 字符串。
 /// - `Err(String)`: 参数无效、请求失败或分页异常。
 pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, String> {
+    fetch_album_songs_page(separator, id, None).await
+}
+
+pub async fn fetch_album_songs_page(
+    separator: &str,
+    id: String,
+    page: Option<u32>,
+) -> Result<String, String> {
     // 专辑 MID 只允许 ASCII 字母和数字
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("无效的专辑 MID".into());
     }
 
     let mut songs = Vec::new();
-    let mut begin = 0u64;
+    let limit = if page.is_some() {
+        crate::platforms::TRACK_PAGE_SIZE
+    } else {
+        100
+    };
+    let mut begin = u64::from(page.unwrap_or(1) - 1) * limit;
     // 用于按歌曲 mid 去重
     let mut seen = std::collections::HashSet::new();
 
     // 最多循环 1000 次，防止异常情况下无限翻页
     for _ in 0..1000 {
-        // 构造分页请求体，每页固定 100 首
         let body = json!({
             "comm": super::search::mobile_comm(),
             "albumSonglist": {
@@ -38,7 +50,7 @@ pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, St
                     "albumMid": id,
                     "albumID": 0,
                     "begin": begin,
-                    "num": 100,
+                    "num": limit,
                     "order": 2
                 }
             }
@@ -74,7 +86,8 @@ pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, St
             .ok_or("未找到专辑歌曲总数")?;
 
         // 如果本页为空但还没取完，说明接口返回异常
-        if items.is_empty() && begin < total {
+        let received = items.len() as u64;
+        if (received == 0 || (page.is_some() && received < limit)) && begin + received < total {
             return Err("专辑歌曲未完整返回，请重试".into());
         }
 
@@ -92,7 +105,7 @@ pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, St
         }
 
         // 更新下一页的起始位置
-        begin += items.len() as u64;
+        begin += received;
 
         // 如果本页非空但没有新增任何歌曲，说明接口返回了重复分页
         if !items.is_empty() && before == seen.len() {
@@ -100,9 +113,9 @@ pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, St
         }
 
         // 已取完所有歌曲，从第一首歌中提取专辑名和歌手名，组装最终结果
-        if begin >= total {
+        if page.is_some() || begin >= total {
             let first = songs.first().cloned().unwrap_or(Value::Null);
-            return Ok(json!({
+            let mut result = json!({
                 "album": {
                     "id": id,
                     "name": first["album"].as_str().unwrap_or(""),
@@ -113,8 +126,11 @@ pub async fn fetch_album_songs(separator: &str, id: String) -> Result<String, St
                     "songCount": total
                 },
                 "songs": songs
-            })
-            .to_string());
+            });
+            if page.is_some() {
+                result["has_more"] = json!(begin < total);
+            }
+            return Ok(result.to_string());
         }
     }
 

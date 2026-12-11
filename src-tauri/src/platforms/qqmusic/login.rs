@@ -154,12 +154,14 @@ pub(crate) async fn fetch_created_playlist_songs(
     separator: &str,
     id: String,
     dirid: String,
+    page: Option<u32>,
 ) -> Result<String, String> {
-    hotdownloader_core::platforms::qqmusic::playlist::fetch_created_playlist_songs(
+    hotdownloader_core::platforms::qqmusic::playlist::fetch_created_playlist_songs_page(
         &TauriLoginStore::new(app),
         separator,
         id,
         dirid,
+        page,
     )
     .await
 }

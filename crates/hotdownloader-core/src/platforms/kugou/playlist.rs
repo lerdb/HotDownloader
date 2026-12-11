@@ -31,7 +31,15 @@ fn playlist_id(input: &str) -> Result<String, String> {
 }
 
 pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<String, String> {
-    fetch_songs(separator, input, json!({})).await
+    fetch_playlist_songs_page(separator, input, None).await
+}
+
+pub async fn fetch_playlist_songs_page(
+    separator: &str,
+    input: String,
+    page: Option<u32>,
+) -> Result<String, String> {
+    fetch_songs(separator, input, json!({}), page).await
 }
 
 fn account_params(store: &Store) -> Result<Value, String> {
@@ -150,11 +158,25 @@ pub async fn fetch_created_playlist_songs(
     separator: &str,
     id: String,
 ) -> Result<String, String> {
-    fetch_songs(separator, id, account_params(store)?).await
+    fetch_created_playlist_songs_page(store, separator, id, None).await
 }
 
-async fn fetch_songs(separator: &str, input: String, credentials: Value) -> Result<String, String> {
-    fetch_song_pages(separator, input, credentials, |query| {
+pub async fn fetch_created_playlist_songs_page(
+    store: &Store,
+    separator: &str,
+    id: String,
+    page: Option<u32>,
+) -> Result<String, String> {
+    fetch_songs(separator, id, account_params(store)?, page).await
+}
+
+async fn fetch_songs(
+    separator: &str,
+    input: String,
+    credentials: Value,
+    page: Option<u32>,
+) -> Result<String, String> {
+    fetch_song_pages(separator, input, credentials, page, |query| {
         request("/pubsongs/v2/get_other_list_file_nofilt", "", query, None)
     })
     .await
@@ -164,6 +186,7 @@ async fn fetch_song_pages<F, Fut>(
     separator: &str,
     input: String,
     credentials: Value,
+    requested_page: Option<u32>,
     mut fetch: F,
 ) -> Result<String, String>
 where
@@ -173,18 +196,25 @@ where
     let id = playlist_id(&input)?;
     let mut songs = Vec::<Value>::new();
     let mut playlist = Value::Null;
-    for page in 0..1000u64 {
+    let limit = if requested_page.is_some() {
+        crate::platforms::TRACK_PAGE_SIZE
+    } else {
+        100
+    };
+    let start = u64::from(requested_page.unwrap_or(1) - 1);
+    let count = if requested_page.is_some() { 1 } else { 1000 };
+    for page in start..start + count {
         let v = fetch(with_params(
             &credentials,
             json!({
                 "area_code": 1,
-                "begin_idx": page*100,
+                "begin_idx": page * limit,
                 "plat": 1,
                 "type": 1,
                 "mode": 1,
                 "personal_switch": 1,
                 "extend_fields": "abtags,hot_cmt,popularization",
-                "pagesize": 100,
+                "pagesize": limit,
                 "global_collection_id": id
             }),
         ))
@@ -192,20 +222,28 @@ where
         let list = v["data"]["songs"]
             .as_array()
             .ok_or("酷狗歌单响应缺少歌曲列表")?;
-        if page == 0 {
+        let total = number(&v["data"]["count"]);
+        if page == start {
             playlist = parser::playlist(&v["data"]["list_info"]);
             playlist["id"] = json!(id);
+            if requested_page.is_some() {
+                playlist["songCount"] = json!(total);
+            }
         }
         songs.extend(list.iter().filter_map(|s| parser::parse_song(s, separator)));
-        if (page + 1) * 100 >= number(&v["data"]["count"]) {
-            return Ok(json!({
+        let has_more = (page + 1) * limit < total;
+        if list.is_empty() && page * limit < total && (has_more || requested_page.is_some()) {
+            return Err("酷狗歌单分页提前结束".into());
+        }
+        if requested_page.is_some() || !has_more {
+            let mut result = json!({
                 "playlist": playlist,
                 "songs": songs
-            })
-            .to_string());
-        }
-        if list.is_empty() {
-            return Err("酷狗歌单分页提前结束".into());
+            });
+            if requested_page.is_some() {
+                result["has_more"] = json!(has_more);
+            }
+            return Ok(result.to_string());
         }
     }
     Err("酷狗歌单超过分页上限".into())
@@ -319,7 +357,7 @@ mod tests {
                 .contains("请先登录")
         );
         let mut calls = 0;
-        let result = fetch_song_pages("、", "collection_3_1_1_0".into(), json!({"userid":"123","token":"private-token","mid":"device"}), |query| {
+        let result = fetch_song_pages("、", "collection_3_1_1_0".into(), json!({"userid":"123","token":"private-token","mid":"device"}), None, |query| {
             calls += 1;
             assert_eq!(query["token"], "private-token");
             assert_eq!(query["mid"], "device");

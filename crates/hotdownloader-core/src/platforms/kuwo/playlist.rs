@@ -79,14 +79,26 @@ fn extract_playlist_id(input: &str) -> Result<String, String> {
 /// - `Ok(String)`：JSON 字符串，包含 `playlist`（歌单信息）和 `songs`（歌曲列表数组）两个字段。
 /// - `Err(String)`：错误信息。
 pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<String, String> {
+    fetch_playlist_songs_page(separator, input, None).await
+}
+
+pub async fn fetch_playlist_songs_page(
+    separator: &str,
+    input: String,
+    page: Option<u32>,
+) -> Result<String, String> {
     // 提取歌单 ID
     let pid = extract_playlist_id(&input)?;
 
-    // 每页请求数量固定为 1000，尽量减少请求次数
-    let rn: u32 = 1000;
+    let rn = if page.is_some() {
+        crate::platforms::TRACK_PAGE_SIZE
+    } else {
+        1000
+    };
     let mut all_musiclist: Vec<Value> = Vec::new();
     let mut playlist_info: Option<Value> = None;
-    let mut pn: u32 = 0;
+    let mut pn = page.unwrap_or(1) - 1;
+    let mut has_more = false;
 
     loop {
         // 构建请求 URL
@@ -136,7 +148,7 @@ pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<Stri
                 "name": data["title"].as_str().unwrap_or(""),
                 "creator": data["uname"].as_str().unwrap_or(""),
                 "coverUrl": data["pic"].as_str().unwrap_or(""),
-                "songCount": data["total"].as_u64().unwrap_or(0),
+                "songCount": super::album::number(&data["total"]),
                 "playCount": data["playnum"].as_u64().unwrap_or(0),
             });
             playlist_info = Some(playlist);
@@ -147,7 +159,14 @@ pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<Stri
         all_musiclist.extend(musiclist.iter().cloned());
 
         // 判断是否还有下一页
-        let total: u64 = data["total"].as_u64().unwrap_or(0);
+        let total = super::album::number(&data["total"]);
+        if page.is_some() {
+            has_more = (u64::from(pn) + 1) * rn < total;
+            if musiclist.is_empty() && u64::from(pn) * rn < total {
+                return Err("酷我歌单分页提前结束".into());
+            }
+            break;
+        }
         let returned_count = all_musiclist.len() as u64;
         if returned_count >= total {
             break;
@@ -205,11 +224,14 @@ pub async fn fetch_playlist_songs(separator: &str, input: String) -> Result<Stri
         "playCount": 0,
     }));
 
-    Ok(json!({
+    let mut result = json!({
         "playlist": playlist,
         "songs": songs
-    })
-    .to_string())
+    });
+    if page.is_some() {
+        result["has_more"] = json!(has_more);
+    }
+    Ok(result.to_string())
 }
 
 /// 搜索酷我歌单。

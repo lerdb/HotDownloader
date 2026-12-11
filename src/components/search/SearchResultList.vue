@@ -5,9 +5,12 @@
                 <n-checkbox
                     :checked="isAllSelected"
                     :indeterminate="isIndeterminate"
+                    :disabled="
+                        selectingAll || (selectAll != null && loadingMore)
+                    "
                     @update:checked="toggleAll"
                 >
-                    全选
+                    {{ selectingAll ? '正在加载全部曲目…' : '全选' }}
                 </n-checkbox>
                 <span class="count-text"
                     >已选 {{ selectedIds.length }} / {{ songs.length }} 首</span
@@ -19,7 +22,8 @@
                     v-for="song in songs"
                     :key="song.mid"
                     :song="song"
-                    :selected="selectedIds.includes(song.mid)"
+                    :selected="selectedIdSet.has(song.mid)"
+                    :selection-disabled="selectingAll"
                     @toggle-select="(val) => toggleSelect(song.mid, val)"
                     @download="(song) => $emit('download', song)"
                     @click-artist="
@@ -29,22 +33,25 @@
                     @click-album="(song) => $emit('click-album', song)"
                 />
             </div>
-
-            <!-- 使用 LoadMoreButton 组件替代原有按钮 -->
-            <LoadMoreButton
-                v-if="hasMore"
-                :loading="loadingMore"
-                :disabled="loadingMore"
-                @click="$emit('load-more')"
-            />
         </template>
 
-        <div v-else class="empty-result">
-            <n-empty description="暂无搜索结果" />
-            <div class="retry-wrapper">
-                <n-button type="primary" @click="$emit('retry')">重试</n-button>
+        <slot v-else-if="!hasMore" name="empty">
+            <div class="empty-result">
+                <n-empty description="暂无搜索结果" />
+                <div class="retry-wrapper">
+                    <n-button type="primary" @click="$emit('retry')"
+                        >重试</n-button
+                    >
+                </div>
             </div>
-        </div>
+        </slot>
+
+        <LoadMoreButton
+            v-if="hasMore"
+            :loading="loadingMore"
+            :disabled="loadingMore || selectingAll"
+            @click="$emit('load-more')"
+        />
     </div>
 </template>
 
@@ -62,10 +69,13 @@ const props = withDefaults(
         selectedIds: string[]
         hasMore?: boolean
         loadingMore?: boolean
+        selectAll?: (checked: boolean) => void
+        selectingAll?: boolean
     }>(),
     {
         hasMore: false,
         loadingMore: false,
+        selectingAll: false,
     },
 )
 
@@ -78,19 +88,24 @@ const emit = defineEmits<{
     (e: 'load-more'): void // 新增分页加载更多事件
 }>()
 
+const selectedIdSet = computed(() => new Set(props.selectedIds))
+
 const isAllSelected = computed(
     () =>
         props.songs.length > 0 &&
-        props.selectedIds.length === props.songs.length,
+        props.selectedIds.length === props.songs.length &&
+        !(props.selectAll && props.hasMore),
 )
 
 const isIndeterminate = computed(
-    () =>
-        props.selectedIds.length > 0 &&
-        props.selectedIds.length < props.songs.length,
+    () => props.selectedIds.length > 0 && !isAllSelected.value,
 )
 
 function toggleAll(checked: boolean) {
+    if (props.selectAll) {
+        props.selectAll(checked)
+        return
+    }
     if (checked) {
         emit(
             'update:selectedIds',

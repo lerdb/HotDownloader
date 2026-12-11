@@ -7,20 +7,22 @@
     <PlaylistDetail
         v-else
         :back-label="backLabel"
-        :loading="loading"
-        :error="routeError || errorMsg"
+        :loading="loading && !loaded"
+        :error="routeError || (!loaded ? error : '')"
         :retryable="!routeError"
         :playlist="playlist"
         :songs="songs"
-        :selected-ids="selectedIds"
-        :is-all-selected="isAllSelected"
-        :is-indeterminate="isIndeterminate"
+        v-model:selectedIds="selectedIds"
+        :has-more="hasMore"
+        :loading-more="loading"
+        :page-error="loaded ? error : ''"
+        :selecting-all="selectingAll"
+        :select-all="toggleAll"
         :can-monitor="canMonitor"
         @monitor="addMonitor"
         @back="goBack"
         @retry="loadDetail(true)"
-        @toggle-all="toggleAll"
-        @toggle-select="toggleSelect"
+        @load-more="loadMore"
         @download="downloadSingle"
         @click-artist="openRelatedArtist"
         @click-album="openSongAlbum"
@@ -33,12 +35,13 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PlaylistHome from '../components/playlist/PlaylistHome.vue'
 import PlaylistDetail from '../components/playlist/PlaylistDetail.vue'
-import { usePlaylistImport } from '../composables/usePlaylistImport'
+import { useTrackCollection } from '../composables/useTrackCollection'
 import { useDownloadActions } from '../composables/useDownloadActions'
 import { useMusicNavigation } from '../composables/useMusicNavigation'
-import type { PlaylistSearchItem } from '../types'
+import type { PlaylistInfo, PlaylistSearchItem } from '../types'
 import { PLATFORMS } from '../config/platforms'
 import { isNativeRuntime } from '../api/runtimeApi'
+import { fetchCreatedPlaylistSongs, fetchPlaylistSongs } from '../api/musicApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -52,18 +55,18 @@ let loadedKey = ''
 
 const {
     loading,
-    errorMsg,
-    playlist,
-    songs,
+    loaded,
+    error,
+    hasMore,
+    loadMore,
+    metadata: playlist,
+    items: songs,
     selectedIds,
-    isAllSelected,
-    isIndeterminate,
+    selectingAll,
     toggleAll,
-    toggleSelect,
-    importPlaylist,
-    loadCreatedPlaylist,
+    start,
     reset,
-} = usePlaylistImport()
+} = useTrackCollection<PlaylistInfo>()
 const { downloadSingle, batchDownload } = useDownloadActions()
 const canMonitor = computed(
     () =>
@@ -133,7 +136,7 @@ async function loadDetail(force = false) {
     loadedKey = key
     if (
         typeof id !== 'string' ||
-        !id ||
+        !id.trim() ||
         typeof platform !== 'string' ||
         !PLATFORMS.some((option) => option.key === platform)
     ) {
@@ -152,17 +155,22 @@ async function loadDetail(force = false) {
         return
     }
 
-    if (mine) {
-        await loadCreatedPlaylist(id, dirid as string, platform)
-    } else {
-        await importPlaylist(platform, id)
-    }
+    await start(async (page) => {
+        const result = mine
+            ? await fetchCreatedPlaylistSongs(
+                  id,
+                  dirid as string,
+                  platform,
+                  page,
+              )
+            : await fetchPlaylistSongs(platform, id.trim(), page)
+        return { ...result, metadata: result.playlist }
+    })
 }
 
 function onBatchDownload() {
-    const selectedSongs = songs.value.filter((song) =>
-        selectedIds.value.includes(song.mid),
-    )
+    const selected = new Set(selectedIds.value)
+    const selectedSongs = songs.value.filter((song) => selected.has(song.mid))
     if (selectedSongs.length) {
         batchDownload(selectedSongs)
     }

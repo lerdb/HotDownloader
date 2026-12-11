@@ -22,14 +22,9 @@ pub struct MusicRequest {
     song_id: u64,
     #[serde(default)]
     song_mid: String,
-    #[serde(default = "first_page")]
-    page: u32,
+    page: Option<u32>,
     #[serde(default = "default_limit")]
     limit: u32,
-}
-
-fn first_page() -> u32 {
-    1
 }
 
 fn default_limit() -> u32 {
@@ -45,7 +40,8 @@ pub async fn execute(
     kugou_store: &platforms::kugou::login::Store,
 ) -> Result<Value, String> {
     let platform = request.platform.parse::<Platform>()?;
-    if request.page == 0 || request.limit == 0 || request.limit > 100 {
+    let page = request.page.unwrap_or(1);
+    if page == 0 || request.limit == 0 || request.limit > 100 {
         return Err("无效的分页参数".into());
     }
     let netease_cookie = if platform == Platform::Netease {
@@ -58,10 +54,11 @@ pub async fn execute(
             platforms::kugou::playlist::fetch_created_playlists(kugou_store).await?
         }
         (Platform::Kugou, "playlists/created/fetch") => {
-            platforms::kugou::playlist::fetch_created_playlist_songs(
+            platforms::kugou::playlist::fetch_created_playlist_songs_page(
                 kugou_store,
                 artist_separator,
                 request.id,
+                request.page,
             )
             .await?
         }
@@ -69,7 +66,7 @@ pub async fn execute(
             platforms::netease::search::search_songs(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
                 &netease_cookie,
             )
@@ -79,7 +76,7 @@ pub async fn execute(
             platforms::netease::search::search_albums(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
                 &netease_cookie,
             )
@@ -88,7 +85,7 @@ pub async fn execute(
         (Platform::Netease, "artists/search") => {
             platforms::netease::search::search_artists(
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
                 &netease_cookie,
             )
@@ -97,7 +94,7 @@ pub async fn execute(
         (Platform::Netease, "playlists/search") => {
             platforms::netease::playlist::search_playlists(
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
                 &netease_cookie,
             )
@@ -115,10 +112,11 @@ pub async fn execute(
             .await?
         }
         (Platform::Netease, "playlists/fetch") => {
-            platforms::netease::playlist::fetch_playlist_songs(
+            platforms::netease::playlist::fetch_playlist_songs_page(
                 artist_separator,
                 request.input,
                 &netease_cookie,
+                request.page,
             )
             .await?
         }
@@ -126,10 +124,11 @@ pub async fn execute(
             platforms::netease::playlist::fetch_created_playlists(&netease_cookie).await?
         }
         (Platform::Netease, "playlists/created/fetch") => {
-            platforms::netease::playlist::fetch_playlist_songs(
+            platforms::netease::playlist::fetch_playlist_songs_page(
                 artist_separator,
                 request.id,
                 &netease_cookie,
+                request.page,
             )
             .await?
         }
@@ -145,7 +144,7 @@ pub async fn execute(
             platforms::netease::artist::fetch_artist_songs(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
                 &netease_cookie,
             )
@@ -155,7 +154,7 @@ pub async fn execute(
             platforms::netease::artist::fetch_artist_albums(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
                 &netease_cookie,
             )
@@ -177,7 +176,7 @@ pub async fn execute(
             platforms::qqmusic::search::search_songs(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -186,7 +185,7 @@ pub async fn execute(
             platforms::kuwo::search::search_songs(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -195,7 +194,7 @@ pub async fn execute(
             platforms::kugou::search::search_songs(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -217,58 +216,60 @@ pub async fn execute(
             platforms::kugou::suggest::fetch_suggestions(request.keyword).await?
         }
         (Platform::QqMusic, "playlists/fetch") => {
-            platforms::qqmusic::playlist::fetch_playlist_songs(artist_separator, request.input)
-                .await?
+            platforms::qqmusic::playlist::fetch_playlist_songs_page(
+                artist_separator,
+                request.input,
+                request.page,
+            )
+            .await?
         }
         // 个人歌单只使用服务端持有的登录存储，不接受客户端传入 UIN。
         (Platform::QqMusic, "playlists/created") => {
             platforms::qqmusic::playlist::fetch_created_playlists(login_store).await?
         }
         (Platform::QqMusic, "playlists/created/fetch") => {
-            platforms::qqmusic::playlist::fetch_created_playlist_songs(
+            platforms::qqmusic::playlist::fetch_created_playlist_songs_page(
                 login_store,
                 artist_separator,
                 request.id,
                 request.dirid,
+                request.page,
             )
             .await?
         }
         (Platform::Kuwo, "playlists/fetch") => {
-            platforms::kuwo::playlist::fetch_playlist_songs(artist_separator, request.input).await?
+            platforms::kuwo::playlist::fetch_playlist_songs_page(
+                artist_separator,
+                request.input,
+                request.page,
+            )
+            .await?
         }
         (Platform::Kugou, "playlists/fetch") => {
-            platforms::kugou::playlist::fetch_playlist_songs(artist_separator, request.input)
-                .await?
+            platforms::kugou::playlist::fetch_playlist_songs_page(
+                artist_separator,
+                request.input,
+                request.page,
+            )
+            .await?
         }
         (Platform::QqMusic, "playlists/search") => {
-            platforms::qqmusic::playlist::search_playlists(
-                request.keyword,
-                request.page,
-                request.limit,
-            )
-            .await?
+            platforms::qqmusic::playlist::search_playlists(request.keyword, page, request.limit)
+                .await?
         }
         (Platform::Kuwo, "playlists/search") => {
-            platforms::kuwo::playlist::search_playlists(
-                request.keyword,
-                request.page,
-                request.limit,
-            )
-            .await?
+            platforms::kuwo::playlist::search_playlists(request.keyword, page, request.limit)
+                .await?
         }
         (Platform::Kugou, "playlists/search") => {
-            platforms::kugou::playlist::search_playlists(
-                request.keyword,
-                request.page,
-                request.limit,
-            )
-            .await?
+            platforms::kugou::playlist::search_playlists(request.keyword, page, request.limit)
+                .await?
         }
         (Platform::QqMusic, "albums/search") => {
             platforms::qqmusic::search::search_albums(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -277,7 +278,7 @@ pub async fn execute(
             platforms::kuwo::search::search_albums(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -286,37 +287,49 @@ pub async fn execute(
             platforms::kugou::search::search_albums(
                 artist_separator,
                 request.keyword,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
         }
         (Platform::QqMusic, "albums/fetch") => {
-            platforms::qqmusic::album::fetch_album_songs(artist_separator, request.id).await?
+            platforms::qqmusic::album::fetch_album_songs_page(
+                artist_separator,
+                request.id,
+                request.page,
+            )
+            .await?
         }
         (Platform::Kuwo, "albums/fetch") => {
-            platforms::kuwo::album::fetch_album_songs(artist_separator, request.id).await?
+            platforms::kuwo::album::fetch_album_songs_page(
+                artist_separator,
+                request.id,
+                request.page,
+            )
+            .await?
         }
         (Platform::Kugou, "albums/fetch") => {
-            platforms::kugou::album::fetch_album_songs(artist_separator, request.id).await?
+            platforms::kugou::album::fetch_album_songs_page(
+                artist_separator,
+                request.id,
+                request.page,
+            )
+            .await?
         }
         (Platform::QqMusic, "artists/search") => {
-            platforms::qqmusic::search::search_artists(request.keyword, request.page, request.limit)
-                .await?
+            platforms::qqmusic::search::search_artists(request.keyword, page, request.limit).await?
         }
         (Platform::Kuwo, "artists/search") => {
-            platforms::kuwo::search::search_artists(request.keyword, request.page, request.limit)
-                .await?
+            platforms::kuwo::search::search_artists(request.keyword, page, request.limit).await?
         }
         (Platform::Kugou, "artists/search") => {
-            platforms::kugou::search::search_artists(request.keyword, request.page, request.limit)
-                .await?
+            platforms::kugou::search::search_artists(request.keyword, page, request.limit).await?
         }
         (Platform::QqMusic, "artists/songs") => {
             platforms::qqmusic::artist::fetch_artist_songs(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -325,7 +338,7 @@ pub async fn execute(
             platforms::kuwo::artist::fetch_artist_songs(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -334,7 +347,7 @@ pub async fn execute(
             platforms::kugou::artist::fetch_artist_songs(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -343,7 +356,7 @@ pub async fn execute(
             platforms::qqmusic::artist::fetch_artist_albums(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -352,7 +365,7 @@ pub async fn execute(
             platforms::kuwo::artist::fetch_artist_albums(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
@@ -361,7 +374,7 @@ pub async fn execute(
             platforms::kugou::artist::fetch_artist_albums(
                 artist_separator,
                 request.id,
-                request.page,
+                page,
                 request.limit,
             )
             .await?
