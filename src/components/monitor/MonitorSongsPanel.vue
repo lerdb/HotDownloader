@@ -81,10 +81,10 @@
                         emit('select-song', entry.song.mid, $event)
                     "
                 />
-                <strong>{{ entry.song.title }}</strong
-                ><n-tag :type="stateType(entry.state)">{{
-                    stateLabel(entry.state)
-                }}</n-tag>
+                <strong>{{ entry.song.title }}</strong><n-tag
+                    :type="stateType(entry.state)"
+                    >{{ stateLabel(entry.state) }}</n-tag
+                >
             </div>
             <p>
                 {{ entry.song.artist }}
