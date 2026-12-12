@@ -1,29 +1,25 @@
-//! 歌曲搜索模块。
+//! QQ 音乐搜索模块。
 //!
-//! 通过 QQ 音乐搜索接口进行歌曲搜索，返回解析后的歌曲列表和分页信息。
+//! 通过 QQ 音乐搜索接口查询歌曲、歌手和专辑，返回解析后的列表和分页信息。
 //! 歌曲解析复用 [`super::parser::parse_song`] 函数。
 //!
 //! # 接口版本与回退策略
 //!
-//! QQ 音乐搜索接口存在两套可用的服务端 method：
+//! - **Desktop**（`DoSearchForQQMusicDesktop`）用于桌面端和网页端，结果分别取自
+//!   `body.song.list`、`body.singer.list` 和 `body.album.list`。
+//! - **Lite**（`DoSearchForQQMusicLite`）用于旧版移动端，结果分别取自
+//!   `body.item_song`、`body.singer` 和 `body.item_album`。
+//! - **Mobile**（`DoSearchForQQMusicMobile`）用于 Android 单曲搜索，结果取自 `body.item_song`。
 //!
-//! - **Desktop**（`DoSearchForQQMusicDesktop`）：新版接口，桌面端/网页端使用，
-//!   响应结构为 `body.song.list`、`body.singer.list`、`body.album.list`。
-//! - **Lite**（`DoSearchForQQMusicLite`）：旧版移动端接口，响应结构为
-//!   `body.item_song`、`body.singer`、`body.item_album`。
-//!
-//! 现在以 Desktop 接口为主，但它可能因服务端调整、风控或字段变更而失败。
-//! 因此本模块对歌曲、歌手、专辑三类搜索统一采用「先 Desktop，失败后回退 Lite」
-//! 的策略：只要有一次成功就返回结果；两次都失败才向上层抛出错误，且错误信息
-//! 会同时保留两次失败的原因，便于排查是哪一层出的问题。
-//!
-//! 注意：**合法的空结果不会触发回退**。只有当请求层（网络、`code != 0`、风控）
-//! 或解析层（响应中找不到预期的列表字段）出错时，才会尝试下一个接口版本。
+//! 歌手和专辑搜索按 Desktop → Lite 回退。单曲搜索按 Desktop → Lite → Mobile 回退。
+//! 合法空结果会直接返回。单曲接口均触发风控时，错误信息中提示可在 10 秒后重搜。
+
+mod songs;
+pub use songs::search_songs;
 
 use rand::Rng;
 use serde_json::{json, Value};
 
-use super::parser::parse_song;
 use crate::platforms::{get_guid, CLIENT};
 
 /// 生成单次搜索请求使用的 `searchid`。
@@ -61,10 +57,12 @@ enum SearchApiVersion {
     ///
     /// 专辑字段名：`albummid` / `name` / `pic` / `description` / `song_num`。
     Lite,
+    /// Android 按类型搜索，单曲列表同样位于 `body.item_song`。
+    Mobile,
 }
 
 impl SearchApiVersion {
-    /// 按优先级排列的接口版本，前面的先尝试，失败后依次回退。
+    /// 歌手和专辑搜索的接口顺序，前面的先尝试，失败后依次回退。
     ///
     /// 当前顺序：Desktop → Lite。若将来需要调整主备关系，只需改这里。
     const ALL: [Self; 2] = [Self::Desktop, Self::Lite];
@@ -74,18 +72,18 @@ impl SearchApiVersion {
         match self {
             Self::Desktop => "DoSearchForQQMusicDesktop",
             Self::Lite => "DoSearchForQQMusicLite",
+            Self::Mobile => "DoSearchForQQMusicMobile",
         }
     }
 
     /// 返回该版本对应的 `comm` 公共参数。
     ///
-    /// Desktop 与 Lite 对客户端身份、版本号、设备信息的要求不同：
-    /// - Desktop 使用较新的客户端标识（`ct=19`、`cv=2151`）；
-    /// - Lite 使用旧版移动端设备参数（`ct=11`、`cv=14090508`、机型、ROM 等）。
+    /// Desktop 使用桌面端标识（`ct=19`、`cv=2151`）。Lite 和 Mobile 共用移动端设备参数
+    /// （`ct=11`、`cv=14090508`、机型、ROM 等）。
     fn comm(self) -> Value {
         match self {
             Self::Desktop => desktop_comm(),
-            Self::Lite => mobile_comm(),
+            Self::Lite | Self::Mobile => mobile_comm(),
         }
     }
 
@@ -94,123 +92,49 @@ impl SearchApiVersion {
         match self {
             Self::Desktop => "Desktop",
             Self::Lite => "Lite",
+            Self::Mobile => "Mobile",
         }
     }
 }
 
-/// 搜索歌曲，返回 JSON 字符串，包含 `songs` 和 `has_more` 两个字段。
-///
-/// 该命令调用 QQ 音乐搜索接口，根据关键字、页码和每页数量搜索歌曲。
-/// 请求中需要动态生成 `searchid` 和 `guid`，并携带设备信息等参数以模拟真实客户端。
-/// 搜索结果中的每首歌曲通过 [`parse_song`] 解析。
-///
-/// # 回退逻辑
-///
-/// 依次尝试 [`SearchApiVersion::ALL`] 中的接口版本：
-/// - 任一版本成功，立即返回其结果；
-/// - 全部失败，返回聚合错误，错误信息包含每个版本的失败原因。
+#[derive(Debug)]
+enum SearchError {
+    RateLimited(String),
+    Failed(String),
+}
+
+impl From<SearchError> for String {
+    fn from(error: SearchError) -> Self {
+        match error {
+            SearchError::RateLimited(message) => format!("当前搜索被风控（{message}），请稍后再试"),
+            SearchError::Failed(message) => message,
+        }
+    }
+}
+
+/// 共用搜索请求，向 `musicu.fcg` 发送 POST，校验状态后返回 `req.data`。
 ///
 /// # 参数
-/// - `separator`: 多歌手名称拼接时使用的分隔符（透传给 `parse_song`）。
-/// - `keyword`: 搜索关键字。
-/// - `page`: 页码（从 1 开始）。
-/// - `limit`: 每页歌曲数量。
 ///
-/// # 返回
-/// - `Ok(String)`：JSON 字符串，包含 `songs`（歌曲数组）和 `has_more`（是否有下一页）。
-/// - `Err(String)`：所有接口均失败时的聚合错误信息。
-pub async fn search_songs(
-    separator: &str,
-    keyword: String,
-    page: u32,
-    limit: u32,
-) -> Result<String, String> {
-    let mut errors: Vec<String> = Vec::new();
-    for api in SearchApiVersion::ALL {
-        match search_songs_with(api, separator, &keyword, page, limit).await {
-            Ok(result) => return Ok(result),
-            // 记录带版本名的错误，继续尝试下一个版本
-            Err(e) => errors.push(format!("{} 接口: {}", api.name(), e)),
-        }
-    }
-    Err(format!(
-        "搜索歌曲失败，所有接口均不可用: {}",
-        errors.join("; ")
-    ))
-}
-
-/// 使用指定接口版本执行一次歌曲搜索。
-///
-/// 该函数只负责单个版本的请求与解析，不处理回退；回退由 [`search_songs`] 负责。
-async fn search_songs_with(
-    api: SearchApiVersion,
-    separator: &str,
-    keyword: &str,
-    page: u32,
-    limit: u32,
-) -> Result<String, String> {
-    let data = search_request(keyword, page, limit, 0, api).await?;
-    let req = &data["req"];
-
-    // 提取歌曲列表：Desktop 走 body.song.list，Lite 走 body.item_song。
-    // 字段不存在说明响应结构不符合预期，视为该版本失败，交由上层回退。
-    let item_song = match api {
-        SearchApiVersion::Desktop => req["data"]["body"]["song"]["list"].as_array(),
-        SearchApiVersion::Lite => req["data"]["body"]["item_song"].as_array(),
-    }
-    .ok_or("未找到歌曲列表")?;
-
-    // 分页判断：
-    // 避免因 parse_song 过滤导致有效歌曲数不足一页时，误判为无更多结果，
-    // 影响“加载更多”按钮显示。直接读取接口返回的 meta.nextpage 字段，
-    // 该字段为 -1 表示无下一页，否则为下一页页码。
-    let meta = &req["data"]["meta"];
-    let nextpage = meta["nextpage"].as_i64().unwrap_or(-1);
-    let has_more = nextpage != -1;
-
-    // 逐首解析歌曲，过滤无法解析的条目
-    let mut songs: Vec<Value> = Vec::new();
-    for item in item_song {
-        if let Some(song_obj) = parse_song(item, separator) {
-            songs.push(song_obj);
-        }
-    }
-
-    // 返回包含歌曲列表和分页标志的 JSON 对象
-    let result = json!({
-        "songs": songs,
-        "has_more": has_more
-    });
-
-    serde_json::to_string(&result).map_err(|e| format!("序列化结果失败: {}", e))
-}
-
-/// 共用搜索请求，向 `musicu.fcg` 发送 POST 并做基础状态校验。
-///
-/// # 参数
-/// - `keyword`: 搜索关键字。
-/// - `page`: 页码（从 1 开始）。
-/// - `limit`: 每页数量。
-/// - `search_type`: 搜索类型，`0` 歌曲、`1` 歌手、`2` 专辑，
-///   不同类型返回的响应列表字段不同。
-/// - `api`: 使用哪个接口版本（决定 `method` 与 `comm`）。
+/// - `keyword` 为搜索关键字。
+/// - `page` 为页码，从 1 开始。
+/// - `limit` 为每页数量。
+/// - `search_type` 为搜索类型，`0` 表示歌曲，`1` 表示歌手，`2` 表示专辑。
+///   各类型对应不同的响应列表字段。
+/// - `api` 为接口版本，决定请求的 `method` 和 `comm`。
 ///
 /// # 校验
-/// - 顶层 `code` 必须为 0；
-/// - `req.code` 必须为 0，其中 `2001` 视为风控错误，单独给出提示。
 ///
-/// 任一校验失败都会返回 `Err`，由调用方的回退逻辑决定是否切换版本。
+/// 顶层 `code` 和业务层 `req.code` 都必须为 `0`。业务码 `2001`、`429` 和 HTTP 429
+/// 归为风控错误，供单曲搜索汇总各接口的失败原因。
 async fn search_request(
     keyword: &str,
     page: u32,
     limit: u32,
     search_type: u32,
     api: SearchApiVersion,
-) -> Result<Value, String> {
-    // 构造请求体：
-    // - comm：客户端公共参数，随接口版本变化；
-    // - req.method：搜索服务 method，随接口版本变化；
-    // - req.param：业务参数，两个版本结构一致。
+) -> Result<Value, SearchError> {
+    // `comm` 和 `req.method` 随接口版本变化，`req.param` 采用共用结构。
     let request_body = json!({
         "comm": api.comm(),
         "req": {
@@ -236,39 +160,48 @@ async fn search_request(
         }
     });
 
-    // 发送 POST 请求
-    let resp = CLIENT
-        .post("https://u.y.qq.com/cgi-bin/musicu.fcg")
-        .header("Content-Type", "application/json")
-        .header("Referer", "https://y.qq.com")
-        .json(&request_body)
+    let mut response = musicu_request(&request_body).await?;
+    // 共用入口先检查顶层状态，这里再检查当前搜索子请求。
+    check_code(&response["req"]["code"], "req.code")?;
+    Ok(response["req"]["data"].take())
+}
+
+async fn musicu_request(body: &Value) -> Result<Value, SearchError> {
+    let data = request_json(
+        CLIENT
+            .post("https://u.y.qq.com/cgi-bin/musicu.fcg")
+            .header("Referer", "https://y.qq.com")
+            .json(body),
+    )
+    .await?;
+    check_code(&data["code"], "code")?;
+    Ok(data)
+}
+
+async fn request_json(request: reqwest::RequestBuilder) -> Result<Value, SearchError> {
+    let response = request
         .send()
         .await
-        .map_err(|e| format!("网络错误: {}", e))?;
-
-    let text = resp
-        .text()
+        .map_err(|error| SearchError::Failed(format!("网络错误: {error}")))?;
+    let status = response.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(SearchError::RateLimited("HTTP 429".into()));
+    }
+    if !status.is_success() {
+        return Err(SearchError::Failed(format!("HTTP {status}")));
+    }
+    response
+        .json()
         .await
-        .map_err(|e| format!("读取响应失败: {}", e))?;
-    let data: Value = serde_json::from_str(&text).map_err(|e| format!("解析响应失败: {}", e))?;
+        .map_err(|error| SearchError::Failed(format!("读取或解析响应失败: {error}")))
+}
 
-    // 顶层状态校验
-    if data["code"] != 0 {
-        return Err(format!("接口错误: code={}", data["code"]));
+fn check_code(code: &Value, field: &str) -> Result<(), SearchError> {
+    match code.as_i64().or_else(|| code.as_str()?.parse().ok()) {
+        Some(0) => Ok(()),
+        Some(2001 | 429) => Err(SearchError::RateLimited(format!("{field}={code}"))),
+        _ => Err(SearchError::Failed(format!("接口错误: {field}={code}"))),
     }
-
-    // 业务层状态校验
-    let req = &data["req"];
-    if req["code"] != 0 {
-        if req["code"] == 2001 {
-            // 2001 是 QQ 音乐常见的风控/限流返回码
-            return Err("当前搜索被风控，请稍后再试".to_string());
-        } else {
-            return Err(format!("搜索错误: req.code={}", req["code"]));
-        }
-    }
-
-    Ok(data)
 }
 
 /// 新版 Desktop 接口使用的 `comm` 公共参数。
@@ -331,7 +264,7 @@ pub(super) fn mobile_comm() -> Value {
 
 /// 搜索歌手，返回 JSON 字符串，包含 `artists` 和 `has_more`。
 ///
-/// 回退策略与 [`search_songs`] 一致：Desktop → Lite，全部失败才报错。
+/// 先请求 Desktop，失败时回退 Lite。
 pub async fn search_artists(keyword: String, page: u32, limit: u32) -> Result<String, String> {
     let mut errors: Vec<String> = Vec::new();
     for api in SearchApiVersion::ALL {
@@ -354,12 +287,11 @@ async fn search_artists_with(
     limit: u32,
 ) -> Result<String, String> {
     let data = search_request(keyword, page, limit, 1, api).await?;
-    let data = &data["req"]["data"];
 
     // 歌手列表路径：Desktop 为 body.singer.list，Lite 为 body.singer
     let items = match api {
         SearchApiVersion::Desktop => data["body"]["singer"]["list"].as_array(),
-        SearchApiVersion::Lite => data["body"]["singer"].as_array(),
+        SearchApiVersion::Lite | SearchApiVersion::Mobile => data["body"]["singer"].as_array(),
     }
     .ok_or("未找到歌手列表")?;
 
@@ -378,7 +310,7 @@ async fn search_artists_with(
 
 /// 搜索专辑，返回 JSON 字符串，包含 `albums` 和 `has_more`。
 ///
-/// 回退策略与 [`search_songs`] 一致：Desktop → Lite，全部失败才报错。
+/// 先请求 Desktop，失败时回退 Lite。
 /// 两个版本不仅列表路径不同，专辑字段名也不同，具体映射见
 /// [`search_albums_with`] 内部说明。
 pub async fn search_albums(
@@ -421,12 +353,11 @@ async fn search_albums_with(
     limit: u32,
 ) -> Result<String, String> {
     let data = search_request(keyword, page, limit, 2, api).await?;
-    let data = &data["req"]["data"];
 
     // 专辑列表路径随版本变化
     let items = match api {
         SearchApiVersion::Desktop => data["body"]["album"]["list"].as_array(),
-        SearchApiVersion::Lite => data["body"]["item_album"].as_array(),
+        SearchApiVersion::Lite | SearchApiVersion::Mobile => data["body"]["item_album"].as_array(),
     }
     .ok_or("未找到专辑列表")?;
 
@@ -439,7 +370,9 @@ async fn search_albums_with(
             "publicTime",
             "song_count",
         ),
-        SearchApiVersion::Lite => ("albummid", "name", "pic", "description", "song_num"),
+        SearchApiVersion::Lite | SearchApiVersion::Mobile => {
+            ("albummid", "name", "pic", "description", "song_num")
+        }
     };
 
     let albums: Vec<Value> = items
