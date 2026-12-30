@@ -329,6 +329,25 @@ impl DownloadEngine {
         None
     }
 
+    /// 只移动仍在就绪队列里的任务，选中组和其余任务各自保持原队列顺序。
+    pub async fn prioritize(&self, ids: &std::collections::HashSet<&str>) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        let _guard = self.start_lock.lock().await;
+        let mut ready = self.ready_tasks.lock().await;
+        let (mut first, mut rest): (VecDeque<_>, VecDeque<_>) = ready
+            .drain(..)
+            .partition(|ctx| ids.contains(ctx.task_id.as_str()));
+        let moved = first.len();
+        first.append(&mut rest);
+        *ready = first;
+        if moved > 0 {
+            self.scheduler_notify.notify_one();
+        }
+        moved
+    }
+
     /// 设置并发数（同步，无需 Tokio 上下文）
     pub fn set_concurrency(&self, max: u32) {
         self.slots.limit.store(max, Ordering::SeqCst);
@@ -341,26 +360,21 @@ impl DownloadEngine {
             // 启动尽可能多的就绪任务
             let count = self.ready_tasks.lock().await.len();
             for _ in 0..count {
+                // 出队与优先调度共用启动锁，不能将暂时取出的旧队首插回优先任务之前。
+                let start = self.start_lock.lock().await;
+                if self.queue.status().paused
+                    || self.slots.active.load(Ordering::SeqCst)
+                        >= self.slots.limit.load(Ordering::SeqCst)
+                {
+                    break;
+                }
                 let Some(ctx) = self.ready_tasks.lock().await.pop_front() else {
                     break;
                 };
-                if self.queue.status().paused {
-                    self.ready_tasks.lock().await.push_front(ctx);
-                    break;
-                }
-                let current = self.slots.active.load(Ordering::SeqCst);
-                let max = self.slots.limit.load(Ordering::SeqCst);
-                if current >= max {
-                    self.ready_tasks.lock().await.push_front(ctx);
-                    break;
-                }
 
                 let mut should_start = false;
                 let mut stale_task_id: Option<String> = None;
                 let ctrl = {
-                    // 先获取 start_lock，再在锁内获取控制器并设置 started
-                    let _guard = self.start_lock.lock().await;
-
                     // 获取控制器（克隆，不持有 active_controllers 锁过久）
                     let ctrl_opt = {
                         let controllers = self.active_controllers.lock().await;
@@ -399,7 +413,8 @@ impl DownloadEngine {
                             None
                         }
                     }
-                }; // 锁在此处释放
+                };
+                drop(start);
 
                 if let Some(stale_id) = stale_task_id {
                     log::warn!("任务 {} 缺少控制器，已通知前端标记失败", stale_id);
@@ -720,6 +735,33 @@ mod tests {
             },
             final_path: Arc::new(Mutex::new(None)),
         }
+    }
+
+    #[tokio::test]
+    async fn prioritizing_is_stable_and_does_not_unpause_or_duplicate_tasks() {
+        let engine = DownloadEngine::new(
+            Arc::new(StubRunner(Arc::new(AtomicUsize::new(0)))),
+            Arc::new(LocalFileDeleter),
+            Arc::new(crate::download::ports::NoopCompletionNotifier),
+        );
+        engine.queue.pause("test".into());
+        for id in ["a", "b", "c", "d"] {
+            engine.add_task(test_context(id)).await;
+        }
+        let selected = ["d", "b", "missing"].into_iter().collect();
+        for _ in 0..2 {
+            assert_eq!(engine.prioritize(&selected).await, 2);
+            let ready = engine.ready_tasks.lock().await;
+            assert_eq!(
+                ready
+                    .iter()
+                    .map(|ctx| ctx.task_id.as_str())
+                    .collect::<Vec<_>>(),
+                ["b", "d", "a", "c"]
+            );
+        }
+        assert!(engine.queue.status().paused);
+        assert_eq!(engine.slots.active.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

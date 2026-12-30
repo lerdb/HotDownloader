@@ -304,6 +304,23 @@ try {
         assert.equal(created.Ok.outcome, 'created')
         assert.equal(existing.Ok.outcome, 'existing')
         assert.equal(created.Ok.task.id, existing.Ok.task.id)
+        const priority = await request('/api/tasks/control', 'POST', {
+            action: 'prioritize',
+            taskIds: [created.Ok.task.id, created.Ok.task.id, 'missing'],
+        })
+        const priorityResult = await priority.json()
+        assert.equal(priorityResult.succeeded, 1)
+        assert.equal(priorityResult.failed, 1)
+        assert.equal((await (await request('/api/queue')).json()).paused, true)
+        assert.equal(
+            (
+                await request('/api/tasks/control', 'POST', {
+                    action: 'prioritize',
+                    statuses: ['waiting'],
+                })
+            ).status,
+            400,
+        )
         assert.equal(
             (
                 await request('/api/tasks/remove', 'POST', {

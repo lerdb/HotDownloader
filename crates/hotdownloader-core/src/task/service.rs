@@ -819,11 +819,17 @@ impl<'a> TaskService<'a> {
         &self,
         request: crate::task::contract::BatchControlRequest,
     ) -> Result<BatchResult, String> {
-        if !matches!(request.action.as_str(), "pause" | "resume" | "remove") {
+        if !matches!(
+            request.action.as_str(),
+            "pause" | "resume" | "remove" | "prioritize"
+        ) {
             return Err("未知批量任务操作".into());
         }
         if request.task_ids.is_some() == request.statuses.is_some() {
             return Err("请指定任务 ID 或任务状态其中一种选择范围".into());
+        }
+        if request.action == "prioritize" && (request.task_ids.is_none() || request.delete_file) {
+            return Err("优先下载仅接受等待任务 ID".into());
         }
         let _guard = self.state.creation_lock.lock().await;
         if request.action == "remove"
@@ -849,6 +855,25 @@ impl<'a> TaskService<'a> {
             failed: 0,
             errors: vec![],
         };
+        if request.action == "prioritize" {
+            let waiting = ids
+                .iter()
+                .filter(|id| {
+                    self.state
+                        .get(id)
+                        .is_some_and(|task| task.status == TaskStatus::Waiting)
+                })
+                .map(String::as_str)
+                .collect();
+            result.succeeded = self.engine.prioritize(&waiting).await;
+            result.failed = ids.len() - result.succeeded;
+            if result.failed > 0 {
+                result
+                    .errors
+                    .push(format!("{} 个任务已启动或不在等待队列中", result.failed));
+            }
+            return Ok(result);
+        }
         if request.action == "remove" {
             return self.remove_tasks_locked(ids, request.delete_file).await;
         }

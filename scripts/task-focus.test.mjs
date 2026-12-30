@@ -189,3 +189,38 @@ test('mixed retries preserve completed audio and interrupted tasks resume in chu
     assert.equal(result.succeeded, 125)
     cleanup()
 })
+
+test('task search combines words, source, actual quality, status and error across pages', () => {
+    const tasks = Array.from({ length: 120 }, (_, index) => ({
+        id: String(index),
+        songTitle: 'Night',
+        artist: '歌手乙',
+        album: 'Live',
+        filename: 'night.mp3',
+        platform: index < 110 ? 'kuwo' : 'qqmusic',
+        quality: index % 2 ? 'flac' : '320kmp3',
+        status: 'error',
+        errorKind: index < 115 ? 'storage' : 'network',
+    }))
+    const filters = {
+        keyword: '  NIGHT  歌手乙 live ',
+        platform: 'qqmusic',
+        quality: 'flac',
+        errorKind: 'network',
+    }
+    assert.deepEqual(
+        filterTasks(tasks, 'error', '', filters).map((t) => t.id),
+        ['115', '117', '119'],
+    )
+    assert.equal(filterTasks(tasks, 'completed', '', filters).length, 0)
+    assert.deepEqual(filterTasks(tasks, 'completed', '0', filters), [tasks[0]])
+    assert.equal(
+        filterTasks(tasks, 'all', '', { ...filters, keyword: 'unknown' })
+            .length,
+        0,
+    )
+    assert.equal(
+        filterTasks(tasks, 'all', '', { ...filters, keyword: '.mp3' }).length,
+        3,
+    )
+})

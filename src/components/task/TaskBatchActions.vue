@@ -1,6 +1,9 @@
 <template>
     <div v-if="selectedCount > 0" class="batch-actions">
         <span>已选择 {{ selectedCount }} 个任务</span>
+        <n-button v-if="waitingCount" size="small" @click="emit('prioritize')"
+            >优先下载（{{ waitingCount }}）</n-button
+        >
         <n-button size="small" @click="emit('pause')">暂停所选</n-button>
         <n-button size="small" @click="emit('resume')">恢复所选</n-button>
         <n-popconfirm
@@ -26,9 +29,11 @@ import { NButton, NPopconfirm, NCheckbox, NSpace } from 'naive-ui'
 
 defineProps<{
     selectedCount: number
+    waitingCount: number
 }>()
 
 const emit = defineEmits<{
+    (e: 'prioritize'): void
     (e: 'pause'): void
     (e: 'resume'): void
     (e: 'clear', deleteFile: boolean): void

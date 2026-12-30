@@ -3,7 +3,13 @@ import { NButton, NPopconfirm, NCheckbox, NSpace } from 'naive-ui'
 import type { TaskRecord } from '../../types'
 
 export type TaskAction =
-    'cancel' | 'pause' | 'resume' | 'retry' | 'remove' | 'open-location'
+    | 'cancel'
+    | 'pause'
+    | 'resume'
+    | 'retry'
+    | 'remove'
+    | 'open-location'
+    | 'prioritize'
 
 export interface TaskActionExtra {
     deleteFile?: boolean
@@ -20,7 +26,10 @@ export interface TaskActionContext {
     isAndroid?: boolean
 }
 
-const errorLabels: Record<NonNullable<TaskRecord['errorKind']>, string> = {
+export const errorLabels: Record<
+    NonNullable<TaskRecord['errorKind']>,
+    string
+> = {
     credentials: '登录状态异常',
     linkExpired: '下载链接过期',
     network: '网络异常',
@@ -53,6 +62,18 @@ export function renderActions(
 
     // 等待中：取消（可能文件尚未创建，但用户可选择同时删除潜在的空文件）
     if (task.status === 'waiting') {
+        nodes.push(
+            h(
+                NButton,
+                {
+                    size: 'small',
+                    type: 'primary',
+                    secondary: true,
+                    onClick: () => emit('prioritize', taskId),
+                },
+                () => '优先下载',
+            ),
+        )
         nodes.push(createCancelWithDeletePopconfirm(emit, taskId))
     }
 

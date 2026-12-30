@@ -25,7 +25,7 @@ export interface QueueStatus {
 }
 
 export interface BatchControlRequest {
-    action: 'pause' | 'resume' | 'remove'
+    action: 'pause' | 'resume' | 'remove' | 'prioritize'
     taskIds?: string[]
     statuses?: TaskRecord['status'][]
     deleteFile?: boolean

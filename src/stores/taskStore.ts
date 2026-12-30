@@ -95,7 +95,7 @@ export const useTaskStore = defineStore('tasks', () => {
     async function controlTasks(request: BatchControlRequest) {
         if (request.action === 'remove') await submission.stop()
         const result = await taskTransport.controlTasks(request)
-        await refreshQueue()
+        if (request.action !== 'prioritize') await refreshQueue()
         return result
     }
     const connectionStatus = ref<

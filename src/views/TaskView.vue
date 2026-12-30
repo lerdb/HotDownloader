@@ -21,6 +21,46 @@
 
         <!-- 批量操作栏：按当前标签页显示可用的一键操作 -->
         <div v-if="showToolbar && !focusedId" class="task-toolbar">
+            <div class="task-filters">
+                <n-input
+                    v-model:value="keyword"
+                    type="text"
+                    size="small"
+                    clearable
+                    class="task-search"
+                    placeholder="搜索歌曲、歌手、专辑或文件名"
+                />
+                <n-select
+                    v-model:value="platform"
+                    size="small"
+                    clearable
+                    placeholder="音源"
+                    :options="platformOptions"
+                />
+                <n-select
+                    v-model:value="quality"
+                    size="small"
+                    clearable
+                    placeholder="音质"
+                    :options="qualityOptions"
+                />
+                <n-select
+                    v-if="activeTab === 'all' || activeTab === 'error'"
+                    v-model:value="errorKind"
+                    size="small"
+                    clearable
+                    placeholder="失败原因"
+                    :options="errorOptions"
+                />
+                <template v-if="hasFilters">
+                    <span class="task-toolbar-hint" role="status"
+                        >匹配 {{ filteredTasks.length }} 项</span
+                    >
+                    <n-button size="small" @click="resetFilters"
+                        >重置筛选</n-button
+                    >
+                </template>
+            </div>
             <n-button
                 size="small"
                 :disabled="clearing"
@@ -33,7 +73,7 @@
                 {{ taskStore.queueStatus.paused ? '恢复队列' : '暂停队列' }}
             </n-button>
             <n-popconfirm
-                v-if="unfinishedTaskCount > 0"
+                v-if="!hasFilters && unfinishedTaskCount > 0"
                 @positive-click="handleCancelQueue"
             >
                 <template #trigger
@@ -46,7 +86,9 @@
                 停止当前批量提交，并取消全部等待、下载、处理、暂停及中断任务；保留磁盘文件。队列保持暂停。
             </n-popconfirm>
             <n-popconfirm
-                v-if="activeTab !== 'all' && filteredTasks.length"
+                v-if="
+                    !hasFilters && activeTab !== 'all' && filteredTasks.length
+                "
                 @positive-click="handleClearStatus"
             >
                 <template #trigger
@@ -61,8 +103,8 @@
             <!-- 中断恢复与错误重试按任务状态分别选择，实际规则交给 Rust。 -->
             <n-button
                 v-if="
-                    (activeTab === 'error' && tabCounts.error > 0) ||
-                    (activeTab === 'interrupted' && tabCounts.interrupted > 0)
+                    (activeTab === 'error' || activeTab === 'interrupted') &&
+                    filteredTasks.length
                 "
                 size="small"
                 type="primary"
@@ -72,14 +114,14 @@
             >
                 {{
                     activeTab === 'interrupted'
-                        ? '恢复全部中断任务'
-                        : '全部重试'
+                        ? hasFilters
+                            ? '恢复匹配任务'
+                            : '恢复全部中断任务'
+                        : hasFilters
+                          ? '重试匹配任务'
+                          : '全部重试'
                 }}
-                （{{
-                    activeTab === 'interrupted'
-                        ? tabCounts.interrupted
-                        : tabCounts.error
-                }}）
+                （{{ filteredTasks.length }}）
             </n-button>
             <span
                 v-if="activeTab === 'error' || activeTab === 'interrupted'"
@@ -90,7 +132,7 @@
 
             <!-- 清除所有已下载（已完成）的任务记录 -->
             <n-popconfirm
-                v-if="canClearCompleted"
+                v-if="!hasFilters && canClearCompleted"
                 :style="{ maxWidth: 'calc(100vw - 32px)' }"
                 @positive-click="handleClearCompleted"
             >
@@ -117,7 +159,7 @@
 
             <!-- 清除所有历史任务（含进行中的任务，会被取消） -->
             <n-popconfirm
-                v-if="canClearAll"
+                v-if="!hasFilters && canClearAll"
                 :style="{ maxWidth: 'calc(100vw - 32px)' }"
                 @positive-click="handleClearAll"
             >
@@ -166,6 +208,8 @@
 
         <TaskBatchActions
             :selectedCount="selectedRowKeys.length"
+            :waiting-count="selectedWaiting.length"
+            @prioritize="prioritize(selectedWaiting)"
             @clear="handleBatchClear"
             @pause="handleSelected('pause')"
             @resume="handleSelected('resume')"
@@ -177,9 +221,13 @@
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { filterTasks, taskFocusId } from '../utils/taskFocus'
+import { PLATFORMS } from '../config/platforms'
+import { errorLabels } from '../components/task/TaskRowActions'
 import { openFileLocation } from '../api/fileApi'
 import {
     NPagination,
+    NSelect,
+    NInput,
     NAlert,
     NButton,
     NPopconfirm,
@@ -207,6 +255,7 @@ const router = useRouter()
 const focusedId = computed(() => taskFocusId(route.path, route.query.taskId))
 const focusedTask = computed(() => taskStore.getTask(focusedId.value))
 function clearFocus() {
+    resetFilters()
     activeTab.value = 'all'
     const query = { ...route.query }
     delete query.taskId
@@ -215,6 +264,43 @@ function clearFocus() {
 
 const activeTab = ref('all')
 const selectedRowKeys = ref<string[]>([])
+const selectedWaiting = computed(() =>
+    selectedRowKeys.value.filter(
+        (id) => taskStore.getTask(id)?.status === 'waiting',
+    ),
+)
+const keyword = ref('')
+const platform = ref<string | null>(null)
+const quality = ref<string | null>(null)
+const errorKind = ref<string | null>(null)
+const platformOptions = PLATFORMS.map(({ key, label }) => ({
+    value: key,
+    label,
+}))
+const qualityOptions = computed(() =>
+    Array.from(
+        new Set(taskStore.tasks.map((task) => task.quality).filter(Boolean)),
+        (value) => ({ label: value, value }),
+    ),
+)
+const errorOptions = Object.entries(errorLabels).map(([value, label]) => ({
+    value,
+    label: label || '其他错误',
+}))
+const hasFilters = computed(
+    () =>
+        !!(
+            keyword.value.trim() ||
+            platform.value ||
+            quality.value ||
+            errorKind.value
+        ),
+)
+function resetFilters() {
+    keyword.value = ''
+    platform.value = quality.value = errorKind.value = null
+}
+
 const retryingAll = ref(false)
 const clearing = ref(false)
 // 两个清除操作各自的“同时删除文件”勾选项，默认不勾选，避免误删磁盘文件
@@ -229,14 +315,19 @@ const pageSize = ref(50)
 const tabCounts = computed(() => taskStore.counts)
 const filteredTasks = computed(() => {
     if (focusedId.value) return focusedTask.value ? [focusedTask.value] : []
-    if (activeTab.value === 'all') return taskStore.tasks
-    return filterTasks(taskStore.tasks, activeTab.value, '')
+    return filterTasks(taskStore.tasks, activeTab.value, '', {
+        keyword: keyword.value,
+        platform: platform.value,
+        quality: quality.value,
+        errorKind: errorKind.value,
+    })
 })
 watch(
-    focusedId,
+    [focusedId, activeTab, keyword, platform, quality, errorKind],
     () => {
         page.value = 1
         selectedRowKeys.value = []
+        deleteFileForCompleted.value = deleteFileForAll.value = false
     },
     { immediate: true },
 )
@@ -270,6 +361,7 @@ const showToolbar = computed(
     () =>
         tabCounts.value.total > 0 ||
         taskStore.queueStatus.paused ||
+        hasFilters.value ||
         (activeTab.value === 'error' && tabCounts.value.error > 0) ||
         (activeTab.value === 'interrupted' &&
             tabCounts.value.interrupted > 0) ||
@@ -346,10 +438,49 @@ async function handleSelected(action: 'pause' | 'resume') {
     }
 }
 
-// 切换标签页时回到第一页
-watch(activeTab, () => {
-    page.value = 1
+watch(activeTab, (tab) => {
+    if (tab !== 'error' && tab !== 'all') errorKind.value = null
 })
+
+// 保留跨页选择，任务状态或音质变化后剔除不再匹配的条目。
+watch(filteredTasks, (tasks) => {
+    if (!selectedRowKeys.value.length) return
+    const visible = new Set(tasks.map((task) => task.id))
+    selectedRowKeys.value = selectedRowKeys.value.filter((id) =>
+        visible.has(id),
+    )
+})
+
+async function prioritize(taskIds: string[]) {
+    if (!taskIds.length) return
+    try {
+        const result = await taskStore.controlTasks({
+            action: 'prioritize',
+            taskIds,
+        })
+        if (result.succeeded) {
+            const moved = new Set(taskIds)
+            selectedRowKeys.value = selectedRowKeys.value.filter(
+                (id) => !moved.has(id),
+            )
+        }
+        notification[result.failed ? 'warning' : 'success']({
+            title: '优先下载',
+            description: [
+                result.succeeded
+                    ? `已将 ${result.succeeded} 个任务移到等待队列前列，现有下载继续进行。`
+                    : '',
+                ...result.errors,
+            ].join(' '),
+            duration: 3000,
+        })
+    } catch (error) {
+        notification.error({
+            title: '调整下载顺序失败',
+            description: String(error),
+        })
+    }
+}
 
 // 任务被删除或筛选结果变少时，纠正越界页码，避免停留在空白页
 watch(
@@ -368,6 +499,8 @@ async function handleAction(
     try {
         // 操作统一交给 Rust 命令；列表变化由 task-updated/task-removed 事件回填。
         switch (action) {
+            case 'prioritize':
+                return prioritize([taskId])
             case 'cancel':
                 await taskStore.cancelTask(taskId, extra?.deleteFile === true)
                 break
@@ -450,7 +583,7 @@ async function handleRetryAll() {
     if (retryingAll.value) return
     const targetStatus =
         activeTab.value === 'interrupted' ? 'interrupted' : 'error'
-    const ids = taskStore.tasks
+    const ids = filteredTasks.value
         .filter((task) => task.status === targetStatus)
         .map((t) => t.id)
     if (ids.length === 0) return
@@ -566,6 +699,25 @@ async function handleClearAll() {
     border-radius: 8px;
 }
 
+.task-filters {
+    display: flex;
+    flex: 1 0 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.task-filters .task-search {
+    flex: 2 1 240px;
+    min-width: 0;
+}
+
+.task-filters .n-select {
+    flex: 1 1 112px;
+    min-width: 0;
+}
+
 .task-toolbar-hint {
     font-size: 12px;
     color: var(--color-text-secondary);
@@ -582,6 +734,19 @@ async function handleClearAll() {
 }
 
 @media (max-width: 767px) {
+    .task-filters .task-search {
+        flex-basis: 100%;
+    }
+
+    .task-filters .n-select {
+        flex-basis: 120px;
+    }
+
+    .task-filters :deep(.n-base-selection),
+    .task-filters :deep(.n-input-wrapper) {
+        min-height: 36px;
+    }
+
     .task-toolbar {
         align-items: stretch;
     }
