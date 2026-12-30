@@ -16,7 +16,7 @@ static DOWNLOAD_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 fn download_client() -> &'static reqwest::Client {
     DOWNLOAD_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::http::client_builder()
             .user_agent("HotDownloader/1.0")
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(300))

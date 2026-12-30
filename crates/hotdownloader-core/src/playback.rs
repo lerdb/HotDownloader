@@ -104,7 +104,7 @@ pub async fn resolve(
 }
 
 static STREAM_CLIENT: Lazy<Client> = Lazy::new(|| {
-    Client::builder()
+    crate::http::client_builder()
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
         .no_gzip()

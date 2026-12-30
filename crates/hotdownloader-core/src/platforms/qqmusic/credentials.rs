@@ -304,7 +304,8 @@ mod tests {
             "hotdownloader-qq-credentials-{:x}.json",
             rand::random::<u64>()
         ));
-        let source = FileQqCredentialSource::new(&path, reqwest::Client::new());
+        let client = crate::http::client_builder().build().unwrap();
+        let source = FileQqCredentialSource::new(&path, client);
 
         // 文件不存在表示尚未登录；损坏的 JSON 应显式失败，不能静默转匿名。
         assert!(source.current().await.unwrap().is_none());
@@ -324,7 +325,8 @@ mod tests {
             "hotdownloader-qq-credentials-{:x}.json",
             rand::random::<u64>()
         ));
-        let source = FileQqCredentialSource::new(&path, reqwest::Client::new());
+        let client = crate::http::client_builder().build().unwrap();
+        let source = FileQqCredentialSource::new(&path, client);
         let settings = json!({
             "downloadDir": "/music",
             "loginUin": "12345",

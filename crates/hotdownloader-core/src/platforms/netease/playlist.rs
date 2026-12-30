@@ -38,7 +38,7 @@ async fn resolve_playlist_id(input: &str) -> Result<u64, String> {
     }
     static SHORT_CLIENT: once_cell::sync::Lazy<reqwest::Client> =
         once_cell::sync::Lazy::new(|| {
-            reqwest::Client::builder()
+            crate::http::client_builder()
                 .timeout(std::time::Duration::from_secs(15))
                 .redirect(reqwest::redirect::Policy::custom(|attempt| {
                     let url = attempt.url();

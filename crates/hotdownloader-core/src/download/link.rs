@@ -86,7 +86,7 @@ impl PlatformDownloadLinkProvider {
 }
 
 fn link_client() -> Client {
-    Client::builder()
+    crate::http::client_builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36")
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10))

@@ -280,7 +280,7 @@ mod tests {
                 stream.write_all(body).unwrap();
             }
         });
-        let client = Client::builder()
+        let client = crate::http::client_builder()
             .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()

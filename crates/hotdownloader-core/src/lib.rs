@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod download;
+pub mod http;
 pub mod platforms;
 pub mod playback;
 pub mod settings;

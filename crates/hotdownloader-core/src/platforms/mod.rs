@@ -17,7 +17,7 @@ const TRACK_PAGE_SIZE: u64 = 30;
 
 /// 平台查询复用短超时 HTTP 客户端；与大文件流下载客户端分开。
 pub(crate) static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
-    reqwest::Client::builder()
+    crate::http::client_builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36")
         .timeout(std::time::Duration::from_secs(30))
         .connect_timeout(std::time::Duration::from_secs(10))

@@ -243,7 +243,7 @@ impl DownloadLinkProvider for TauriDownloadLinkProvider {
                 let store = crate::commands::api::login::kugou_store(&self.app)?;
                 let params = store.request_params()?;
                 hotdownloader_core::platforms::kugou::link::get_download_link_with_credentials(
-                    &reqwest::Client::builder()
+                    &hotdownloader_core::http::client_builder()
                         .timeout(std::time::Duration::from_secs(30))
                         .build()
                         .map_err(|e| e.to_string())?,

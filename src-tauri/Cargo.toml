@@ -24,10 +24,10 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.11.3", features = ["tray-icon"] }
 tauri-plugin-log = "2"
-reqwest = { version = "0.12", features = [
+reqwest = { version = "0.13.6", features = [
     "stream",
     "json",
-    "rustls-tls",
+    "rustls",
     "gzip",
 ], default-features = false }
 tauri-plugin-store = "2.4.4"
