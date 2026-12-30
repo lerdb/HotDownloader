@@ -41,6 +41,7 @@
     "test:monitor-view": "node --test scripts/monitor-view.test.mjs",
     "test:task-focus": "node --test scripts/task-focus.test.mjs",
     "test:playback": "node --test scripts/playback.test.mjs",
+    "test:playback-layout": "node --test scripts/playback-layout.test.mjs",
     "test:platform-login": "node --test scripts/platform-login.test.mjs",
     "test:search-pagination": "node --test scripts/search-pagination.test.mjs",
     "test:query-cache": "node --test scripts/query-cache.test.mjs",

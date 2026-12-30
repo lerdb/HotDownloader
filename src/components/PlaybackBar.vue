@@ -6,27 +6,51 @@
                     {{ player.song.title }}
                 </div>
                 <div class="track-subtitle">
-                    <span class="track-artist">
-                        {{ player.song.artist
-                        }}<template v-if="player.source">
-                            · {{ player.source.quality }}
-                        </template>
-                    </span>
-                    <span class="player-status" role="status">
-                        <template
-                            v-if="
-                                !player.error &&
-                                (player.status === 'loading' ||
-                                    player.buffering)
+                    <span v-if="player.error" class="player-error" role="alert">
+                        <n-popover
+                            trigger="click"
+                            placement="top-start"
+                            style="
+                                max-width: min(360px, calc(100vw - 32px));
+                                max-height: 50vh;
+                                overflow: auto;
+                                overflow-wrap: anywhere;
+                                white-space: pre-wrap;
                             "
                         >
-                            {{
-                                player.source
-                                    ? '正在缓冲…'
-                                    : '正在获取试听链接…'
-                            }}
-                        </template>
+                            <template #trigger>
+                                <button
+                                    type="button"
+                                    class="player-error-button"
+                                >
+                                    {{ player.error }}
+                                </button>
+                            </template>
+                            {{ player.error }}
+                        </n-popover>
                     </span>
+                    <template v-else>
+                        <span class="track-artist">
+                            {{ player.song.artist
+                            }}<template v-if="player.source">
+                                · {{ player.source.quality }}
+                            </template>
+                        </span>
+                        <span class="player-status" role="status">
+                            <template
+                                v-if="
+                                    player.status === 'loading' ||
+                                    player.buffering
+                                "
+                            >
+                                {{
+                                    player.source
+                                        ? '正在缓冲…'
+                                        : '正在获取试听链接…'
+                                }}
+                            </template>
+                        </span>
+                    </template>
                 </div>
             </div>
             <n-button
@@ -174,9 +198,6 @@
                 />
             </label>
         </div>
-        <p v-if="player.error" class="player-error" role="alert">
-            {{ player.error }}
-        </p>
         <n-modal
             v-model:show="showQueue"
             preset="card"
@@ -208,7 +229,7 @@
 </template>
 
 <script setup lang="ts">
-import { NButton, NModal } from 'naive-ui'
+import { NButton, NModal, NPopover } from 'naive-ui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { usePlayerStore } from '../stores/playerStore'
 
@@ -265,7 +286,8 @@ function formatTime(value: number): string {
 }
 .track-title,
 .track-artist,
-.player-status {
+.player-status,
+.player-error-button {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -275,7 +297,9 @@ function formatTime(value: number): string {
 }
 .track-subtitle {
     display: flex;
-    align-items: baseline;
+    align-items: center;
+    height: 1.5em;
+    line-height: 1.5;
 }
 .player-status {
     flex-shrink: 0;
@@ -283,6 +307,7 @@ function formatTime(value: number): string {
 }
 .player-status:not(:empty) {
     margin-inline-start: 6px;
+    max-width: calc(100% - 6px);
 }
 .track-subtitle,
 .time-label,
@@ -313,11 +338,23 @@ input[type='range'] {
     min-width: 0;
 }
 .player-error {
-    margin: 6px 0 0;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
+    min-width: 0;
     color: #d03050;
-    font-size: 12px;
+}
+.player-error-button {
+    display: block;
+    max-width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.player-error-button:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
 }
 :global(.playback-queue) {
     max-height: calc(
