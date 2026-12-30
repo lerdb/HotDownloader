@@ -30,6 +30,14 @@ pub async fn create_download_task(
 }
 
 #[command]
+pub async fn create_download_tasks(
+    app: AppHandle,
+    requests: Vec<CreateTaskRequest>,
+) -> Result<Vec<Result<CreateTaskResult, String>>, String> {
+    task_service::create_download_tasks(app, requests).await
+}
+
+#[command]
 pub async fn pause_task(app: AppHandle, task_id: String) -> Result<(), String> {
     task_service::pause_task(app, task_id).await
 }

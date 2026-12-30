@@ -84,11 +84,11 @@ impl DownloadProgressSink for Sink<'_> {
     fn progress(&self, id: &str, downloaded: u64, total: u64, speed: u64) {
         self.0.progress(id, downloaded, total, speed);
     }
-    fn file_complete(&self, id: &str) {
-        self.0.file_complete(id);
+    fn file_complete(&self, id: &str) -> Result<(), String> {
+        self.0.file_complete(id)
     }
-    fn completed(&self, id: &str, path: &str, _: Option<String>) {
-        self.0.completed(id, path);
+    fn completed(&self, id: &str, path: &str, _: Option<String>) -> Result<(), String> {
+        self.0.completed(id, path)
     }
     fn error(&self, id: &str, message: &str) {
         self.0.failed(id, message, None);
@@ -212,7 +212,8 @@ impl Fixture {
             cancel_token: CancellationToken::new(),
             pause_flag: Arc::new(AtomicBool::new(false)),
             resume_notify: Arc::new(Notify::new()),
-            url_ready: Arc::new(Notify::new()),
+            pause_notify: Arc::new(Notify::new()),
+            slot: None,
             delete_file_on_cancel: Arc::new(AtomicBool::new(false)),
             final_path,
             sidecar_final_paths: Arc::new(AsyncMutex::new(Vec::new())),

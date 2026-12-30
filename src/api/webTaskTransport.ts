@@ -1,5 +1,5 @@
 import type { TaskRecord, DownloadMetadataErrorPayload } from '../types'
-import type { TaskTransport } from './taskTransport'
+import type { QueueStatus, TaskTransport } from './taskTransport'
 import type { SettingsSnapshot } from './settingsApi'
 import { webHeaders, webRequest, webSession } from './webClient'
 
@@ -27,6 +27,9 @@ function dispatchEvent(
         case 'settings-snapshot':
         case 'settings-updated':
             handlers.settings(data as SettingsSnapshot)
+            break
+        case 'queue-updated':
+            handlers.queue(data as QueueStatus)
             break
         case 'task-snapshot':
             handlers.snapshot(data as TaskRecord[])
@@ -138,6 +141,11 @@ export const webTaskTransport: TaskTransport = {
         webRequest('/api/tasks', {
             method: 'POST',
             body: JSON.stringify(request),
+        }),
+    createBatch: (requests) =>
+        webRequest('/api/tasks/batch', {
+            method: 'POST',
+            body: JSON.stringify(requests),
         }),
     async pause(taskId) {
         await taskAction(taskId, 'pause')

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import ts from 'typescript'
+import * as vue from 'vue'
+import * as pinia from 'pinia'
+import { createBatchSubmission } from '../src/utils/batchSubmission.ts'
 import { filterTasks, taskFocusId } from '../src/utils/taskFocus.ts'
 
 test('monitor task link finds a task beyond page one regardless of old status tab', () => {
@@ -41,4 +47,113 @@ test('leaving task view or clearing focus restores normal tab filtering', () => 
     assert.equal(taskFocusId('/task', undefined), '')
     assert.deepEqual(filterTasks(tasks, 'error', ''), [tasks[1]])
     assert.deepEqual(filterTasks(tasks, 'all', ''), tasks)
+})
+
+async function taskSession(list) {
+    let handlers,
+        queueReads = 0
+    const timers = new Map()
+    const modules = {
+        vue,
+        pinia,
+        '../api/runtimeApi': { isNativeRuntime: () => false },
+        '../api/taskTransport': {
+            taskTransport: {
+                list,
+                createBatch: async () => [],
+                queueStatus: async () => {
+                    queueReads++
+                    return { paused: false }
+                },
+                subscribe: async (events) => {
+                    handlers = events
+                    return () => {}
+                },
+            },
+        },
+        '../utils/batchSubmission': { createBatchSubmission },
+    }
+    const exports = {}
+    const source = readFileSync(
+        new URL('../src/stores/taskStore.ts', import.meta.url),
+        'utf8',
+    )
+    const timer = (fn, ms) => {
+        timers.set(ms, fn)
+        return ms
+    }
+    vm.runInNewContext(
+        ts.transpileModule(source, {
+            compilerOptions: {
+                module: ts.ModuleKind.CommonJS,
+                target: ts.ScriptTarget.ES2022,
+            },
+        }).outputText,
+        {
+            exports,
+            require: (name) => modules[name] ?? {},
+            window: {},
+            console,
+            setTimeout: timer,
+            setInterval: timer,
+            clearTimeout: (id) => timers.delete(id),
+            clearInterval: (id) => timers.delete(id),
+        },
+    )
+    const store = exports.useTaskStore(pinia.createPinia())
+    const cleanup = await store.setupListeners()
+    return { store, handlers, timers, cleanup, queueReads: () => queueReads }
+}
+
+test('SSE initializes tasks once, coalesces progress and discards stale updates', async () => {
+    const { store, handlers, timers, cleanup, queueReads } = await taskSession(
+        async () => {
+            assert.fail('SSE already supplied the snapshot')
+        },
+    )
+    const row = { id: 'one', status: 'downloading', downloaded: 1 }
+    handlers.snapshot([row])
+    assert.equal(timers.has(5000), false)
+    handlers.queue({ paused: false })
+    await timers.get(30000)()
+    assert.equal(queueReads(), 0)
+    handlers.connection('reconnecting')
+    await timers.get(30000)()
+    assert.equal(queueReads(), 1)
+    const list = store.tasks
+    handlers.updated({ ...row, downloaded: 2 })
+    handlers.updated({ ...row, downloaded: 3 })
+    assert.equal(store.getTask('one').downloaded, 1)
+    timers.get(150)()
+    assert.equal(store.getTask('one').downloaded, 3)
+    assert.equal(store.tasks, list)
+    handlers.updated({ ...row, downloaded: 4 })
+    handlers.updated({ ...row, status: 'completed', downloaded: 5 })
+    timers.get(150)()
+    assert.equal(store.getTask('one').downloaded, 5)
+    assert.equal(store.counts.downloading, 0)
+    assert.equal(store.counts.completed, 1)
+    handlers.removed('one')
+    assert.equal(store.counts.total, 0)
+    assert.equal(store.counts.completed, 0)
+    cleanup()
+})
+
+test('late HTTP fallback cannot overwrite a newer SSE snapshot or hold up events', async () => {
+    let resolve
+    const pending = new Promise((done) => {
+        resolve = done
+    })
+    const { store, handlers, timers, cleanup } = await taskSession(
+        () => pending,
+    )
+    timers.get(5000)()
+    handlers.snapshot([{ id: 'live', status: 'waiting' }])
+    handlers.updated({ id: 'live', status: 'paused' })
+    assert.equal(store.counts.paused, 1)
+    resolve([{ id: 'stale', status: 'waiting' }])
+    await new Promise((done) => setImmediate(done))
+    assert.equal(store.tasks.length, 1)
+    assert.equal(store.getTask('live').status, 'paused')
+    cleanup()
 })

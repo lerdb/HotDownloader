@@ -1,6 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import type { BatchTaskResult, TaskTransport } from './taskTransport'
+import type {
+    BatchCreateItem,
+    BatchTaskResult,
+    TaskTransport,
+} from './taskTransport'
 import type { SettingsSnapshot } from './settingsApi'
 import type {
     CreateTaskResult,
@@ -16,6 +20,10 @@ export const tauriTaskTransport: TaskTransport = {
 
     create(request) {
         return invoke<CreateTaskResult>('create_download_task', { request })
+    },
+
+    createBatch(requests) {
+        return invoke<BatchCreateItem[]>('create_download_tasks', { requests })
     },
 
     pause(taskId) {

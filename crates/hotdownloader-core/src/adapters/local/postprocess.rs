@@ -238,10 +238,10 @@ mod tests {
         fn progress(&self, _: &str, _: u64, _: u64, _: u64) {
             panic!("unexpected progress");
         }
-        fn file_complete(&self, _: &str) {
+        fn file_complete(&self, _: &str) -> Result<(), String> {
             panic!("unexpected file completion");
         }
-        fn completed(&self, _: &str, _: &str, _: Option<String>) {
+        fn completed(&self, _: &str, _: &str, _: Option<String>) -> Result<(), String> {
             panic!("unexpected completion");
         }
         fn error(&self, _: &str, message: &str) {

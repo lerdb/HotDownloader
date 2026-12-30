@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref, shallowReactive } from 'vue'
 import { isNativeRuntime } from '../api/runtimeApi'
 import { taskTransport } from '../api/taskTransport'
 import { useSettingsStore } from './settingsStore'
@@ -19,7 +19,47 @@ import type {
 
 /** Rust 持有任务和状态流转；此 store 仅保存页面展示用的投影。 */
 export const useTaskStore = defineStore('tasks', () => {
-    const tasks = ref<TaskRecord[]>([])
+    // Map 保留快照/插入顺序。进度只改行对象，不触发列表重新过滤。
+    const taskById = shallowReactive(new Map<string, TaskRecord>())
+    const tasks = computed(() => Array.from(taskById.values()))
+    const getTask = (id: string) => taskById.get(id)
+    const counts = shallowReactive({
+        total: 0,
+        waiting: 0,
+        downloading: 0,
+        paused: 0,
+        processing: 0,
+        completed: 0,
+        interrupted: 0,
+        error: 0,
+    })
+    const progress = new Map<string, TaskRecord>()
+    let flushTimer: ReturnType<typeof setTimeout> | undefined
+    function clearProgress() {
+        clearTimeout(flushTimer)
+        flushTimer = undefined
+        progress.clear()
+    }
+    function flushProgress() {
+        flushTimer = undefined
+        for (const [id, next] of progress) {
+            const row = getTask(id)
+            if (row?.status === 'downloading') {
+                row.downloaded = next.downloaded
+                row.fileSize = next.fileSize
+                row.speed = next.speed
+            }
+        }
+        progress.clear()
+    }
+
+    function replaceTasks(snapshot: TaskRecord[]) {
+        clearProgress()
+        taskById.clear()
+        for (const key of Object.keys(counts) as (keyof typeof counts)[])
+            counts[key] = 0
+        for (const task of snapshot) upsert(task, undefined)
+    }
     const batchSubmission = ref<SubmissionProgress>({
         running: false,
         stopping: false,
@@ -35,14 +75,16 @@ export const useTaskStore = defineStore('tasks', () => {
         consecutiveLinkFailures: 0,
     })
     let queueRevision = 0
+    function applyQueue(status: QueueStatus) {
+        queueRevision++
+        const wasPaused = queueStatus.value.paused
+        queueStatus.value = status
+        if (status.paused && !wasPaused) void submission.stop()
+    }
     async function refreshQueue() {
         const revision = ++queueRevision
         const status = await taskTransport.queueStatus()
-        if (revision === queueRevision) {
-            const wasPaused = queueStatus.value.paused
-            queueStatus.value = status
-            if (status.paused && !wasPaused) void submission.stop()
-        }
+        if (revision === queueRevision) applyQueue(status)
     }
     async function controlQueue(action: 'pause' | 'resume') {
         if (action === 'pause') void submission.stop()
@@ -73,25 +115,43 @@ export const useTaskStore = defineStore('tasks', () => {
         }
     }
 
-    function upsert(task: TaskRecord) {
-        const index = tasks.value.findIndex((t) => t.id === task.id)
-        if (index < 0) {
-            tasks.value.push(task)
-        } else {
-            tasks.value[index] = task
+    function upsert(task: TaskRecord, previous: TaskRecord | undefined) {
+        if (
+            previous?.status === 'downloading' &&
+            task.status === 'downloading' &&
+            previous.quality === task.quality &&
+            previous.savePath === task.savePath
+        ) {
+            progress.set(task.id, task)
+            flushTimer ??= setTimeout(flushProgress, 150)
+            return
         }
+        progress.delete(task.id)
+        if (!previous) counts.total++
+        if (previous?.status !== task.status) {
+            if (previous) counts[previous.status]--
+            counts[task.status]++
+        }
+        taskById.set(task.id, shallowReactive(task))
     }
 
+    let session = 0
+    let snapshotRevision = 0
     async function loadTasks() {
+        const current = session
+        const revision = ++snapshotRevision
         loading = true
         try {
-            tasks.value = await taskTransport.list()
+            const snapshot = await taskTransport.list()
+            if (current === session && revision === snapshotRevision)
+                replaceTasks(snapshot)
         } finally {
-            loading = false
-            // 加载失败时也要重放事件，避免页面永远停留在旧状态。
-            const queued = pendingEvents
-            pendingEvents = []
-            queued.forEach((apply) => apply())
+            if (current === session && revision === snapshotRevision) {
+                loading = false
+                const queued = pendingEvents
+                pendingEvents = []
+                queued.forEach((apply) => apply())
+            }
         }
     }
 
@@ -181,11 +241,17 @@ export const useTaskStore = defineStore('tasks', () => {
     }
 
     async function setupListeners(): Promise<() => void> {
-        // 从开始订阅到快照加载完成都缓存事件，避免初始化期间的事件被快照覆盖。
-        loading = true
+        const current = ++session
+        const native = isNativeRuntime()
+        loading = native
+        pendingEvents = []
+        let receivedSnapshot = false
+        let receivedQueue = false
+        let fallback: ReturnType<typeof setTimeout> | undefined
         const unsubscribe = await taskTransport.subscribe({
             connection(status) {
                 connectionStatus.value = status
+                if (status !== 'connected') receivedQueue = false
             },
             activity(at) {
                 lastServerActivityAt.value = at
@@ -193,16 +259,24 @@ export const useTaskStore = defineStore('tasks', () => {
             settings(snapshot) {
                 useSettingsStore().applyServerSnapshot(snapshot)
             },
+            queue(status) {
+                receivedQueue = true
+                applyQueue(status)
+            },
             snapshot(snapshot) {
-                // SSE 重连会重新发完整快照；由后端记录直接替换只读投影。
-                projectEvent(() => {
-                    tasks.value = snapshot
-                })
+                receivedSnapshot = true
+                clearTimeout(fallback)
+                // SSE 首帧已覆盖旧的 HTTP 回退请求及早于此帧的事件。
+                if (current !== session) return
+                snapshotRevision++
+                loading = false
+                pendingEvents = []
+                replaceTasks(snapshot)
             },
             updated(task) {
                 projectEvent(() => {
-                    const previous = tasks.value.find((t) => t.id === task.id)
-                    upsert(task)
+                    const previous = getTask(task.id)
+                    upsert(task, previous)
                     if (
                         task.pathWarning &&
                         previous?.savePath !== task.savePath &&
@@ -240,12 +314,17 @@ export const useTaskStore = defineStore('tasks', () => {
             },
             removed(taskId) {
                 projectEvent(() => {
-                    tasks.value = tasks.value.filter((t) => t.id !== taskId)
+                    progress.delete(taskId)
+                    const task = getTask(taskId)
+                    if (task && taskById.delete(taskId)) {
+                        counts[task.status]--
+                        counts.total--
+                    }
                 })
             },
             // 元数据写入失败不等于文件下载失败，保留独立的提示事件。
             metadataError(error) {
-                const task = tasks.value.find((t) => t.id === error.task_id)
+                const task = getTask(error.task_id)
                 window.$notify?.warning({
                     title: '元数据写入失败',
                     description: `歌曲“${task?.songTitle ?? error.task_id}”元数据写入失败：${error.error_msg}`,
@@ -261,9 +340,19 @@ export const useTaskStore = defineStore('tasks', () => {
                 })
             },
         })
+        // 只有 Web 首帧迟到时才拉取完整快照。拉取期间到达的 SSE 仍按顺序重放。
+        if (!native && !receivedSnapshot) {
+            fallback = setTimeout(() => {
+                if (current === session && !receivedSnapshot) {
+                    void loadTasks().catch((error) =>
+                        console.error('加载任务失败:', error),
+                    )
+                }
+            }, 5000)
+        }
         let polling = false
         const poll = async () => {
-            if (polling) return
+            if (polling || receivedQueue || current !== session) return
             polling = true
             try {
                 await refreshQueue()
@@ -273,9 +362,17 @@ export const useTaskStore = defineStore('tasks', () => {
                 polling = false
             }
         }
-        void poll()
-        const timer = setInterval(poll, 2000)
+        if (native) void poll()
+        const timer = setInterval(poll, native ? 2000 : 30000)
         return () => {
+            if (current === session) {
+                session++
+                queueRevision++
+                clearProgress()
+                pendingEvents = []
+                loading = false
+            }
+            clearTimeout(fallback)
             clearInterval(timer)
             unsubscribe()
         }
@@ -283,6 +380,9 @@ export const useTaskStore = defineStore('tasks', () => {
 
     return {
         tasks,
+        getTask,
+        counts,
+        createBatch: taskTransport.createBatch,
         batchSubmission,
         runSubmission: submission.run,
         stopSubmission: submission.stop,

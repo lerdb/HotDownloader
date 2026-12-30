@@ -135,6 +135,7 @@ pub fn run() {
             commands::tasks::load_tasks,
             commands::tasks::get_storage_recovery_report,
             commands::tasks::create_download_task,
+            commands::tasks::create_download_tasks,
             commands::tasks::pause_task,
             commands::tasks::resume_task,
             commands::tasks::cancel_task,

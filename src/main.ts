@@ -35,7 +35,7 @@ async function init() {
     const taskStore = useTaskStore()
     const accountStore = useAccountStore()
 
-    // 先建立任务订阅，再读取快照；读取期间的事件由 store 排队回放。
+    // 先读取设置和历史，再初始化当前会话的事件订阅。
     const loaded = await Promise.allSettled([
         settingsStore.loadSettings(),
         historyStore.loadHistory(),
@@ -63,6 +63,8 @@ async function init() {
         void accountStore.initialize(
             settingsStore.settings.autoRefreshLoginOnStartup,
         )
+    // Web 由 SSE 首帧同步，超时回退由 store 负责。
+    if (!isNativeRuntime() && cleanupTaskListeners) return
     try {
         await taskStore.loadTasks()
     } catch (e) {

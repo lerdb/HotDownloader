@@ -175,7 +175,7 @@ async fn sqlite_full_preserves_ledger_stops_dispatch_and_recovers_from_task_snap
     };
     // 长路径只作为合成任务字段写入 JSON/SQLite，不在磁盘创建此路径。
     let final_path = format!("synthetic/{}.flac", "x".repeat(128 * 1024));
-    rt.tasks.completed(id, &final_path);
+    rt.tasks.completed(id, &final_path).unwrap();
     assert_eq!(rt.tasks.get(id).unwrap().status, TaskStatus::Completed);
     assert!(rt.monitors.persistence_failed.load(Ordering::Relaxed));
     assert!(rt

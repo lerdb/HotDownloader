@@ -82,6 +82,18 @@ pub async fn create_download_task(
         .await
 }
 
+pub async fn create_download_tasks(
+    app: AppHandle,
+    requests: Vec<CreateTaskRequest>,
+) -> Result<Vec<Result<CreateTaskResult, String>>, String> {
+    let state = app.state::<TaskState>();
+    let engine = app.state::<DownloadEngine>();
+    let environment = TauriTaskEnvironment::new(app.clone());
+    TaskService::new(&state, &engine, &environment)
+        .create_download_tasks(requests)
+        .await
+}
+
 pub async fn pause_task(app: AppHandle, task_id: String) -> Result<(), String> {
     let state = app.state::<TaskState>();
     let engine = app.state::<DownloadEngine>();

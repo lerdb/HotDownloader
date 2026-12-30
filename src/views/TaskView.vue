@@ -205,9 +205,7 @@ const notification = useNotification()
 const route = useRoute()
 const router = useRouter()
 const focusedId = computed(() => taskFocusId(route.path, route.query.taskId))
-const focusedTask = computed(() =>
-    taskStore.tasks.find((task) => task.id === focusedId.value),
-)
+const focusedTask = computed(() => taskStore.getTask(focusedId.value))
 function clearFocus() {
     activeTab.value = 'all'
     const query = { ...route.query }
@@ -228,31 +226,12 @@ const deleteFileForAll = ref(false)
 const page = ref(1)
 const pageSize = ref(50)
 
-const tabCounts = computed(() => {
-    const counts = {
-        total: 0,
-        waiting: 0,
-        downloading: 0,
-        paused: 0,
-        completed: 0,
-        interrupted: 0,
-        error: 0,
-    }
-    for (const task of taskStore.tasks) {
-        counts.total++
-        if (task.status === 'waiting') counts.waiting++
-        else if (task.status === 'downloading') counts.downloading++
-        else if (task.status === 'paused') counts.paused++
-        else if (task.status === 'completed') counts.completed++
-        else if (task.status === 'interrupted') counts.interrupted++
-        else if (task.status === 'error') counts.error++
-    }
-    return counts
+const tabCounts = computed(() => taskStore.counts)
+const filteredTasks = computed(() => {
+    if (focusedId.value) return focusedTask.value ? [focusedTask.value] : []
+    if (activeTab.value === 'all') return taskStore.tasks
+    return filterTasks(taskStore.tasks, activeTab.value, '')
 })
-
-const filteredTasks = computed(() =>
-    filterTasks(taskStore.tasks, activeTab.value, focusedId.value),
-)
 watch(
     focusedId,
     () => {
@@ -268,17 +247,10 @@ const pagedTasks = computed(() => {
 })
 
 /** 进行中的任务（清空全部历史时会被取消） */
-const ACTIVE_STATUSES: string[] = [
-    'waiting',
-    'downloading',
-    'paused',
-    'processing',
-]
-const activeTaskCount = computed(
-    () =>
-        taskStore.tasks.filter((t) => ACTIVE_STATUSES.includes(t.status))
-            .length,
-)
+const activeTaskCount = computed(() => {
+    const { waiting, downloading, paused, processing } = tabCounts.value
+    return waiting + downloading + paused + processing
+})
 const unfinishedTaskCount = computed(
     () => activeTaskCount.value + tabCounts.value.interrupted,
 )
@@ -359,13 +331,10 @@ async function handleSelected(action: 'pause' | 'resume') {
             action === 'pause'
                 ? ['waiting', 'downloading']
                 : ['paused', 'interrupted']
-        const taskIds = taskStore.tasks
-            .filter(
-                (task) =>
-                    selectedRowKeys.value.includes(task.id) &&
-                    statuses.includes(task.status),
-            )
-            .map((task) => task.id)
+        const taskIds = selectedRowKeys.value.filter((id) => {
+            const task = taskStore.getTask(id)
+            return task && statuses.includes(task.status)
+        })
         const result = await taskStore.controlTasks({ action, taskIds })
         selectedRowKeys.value = []
         if (result.failed) throw new Error(result.errors.join('；'))
@@ -407,10 +376,7 @@ async function handleAction(
                 break
             case 'resume':
                 // 中断任务恢复会重新读取当前下载设置；先完成待写入的设置变更。
-                if (
-                    taskStore.tasks.find((task) => task.id === taskId)
-                        ?.status === 'interrupted'
-                ) {
+                if (taskStore.getTask(taskId)?.status === 'interrupted') {
                     await settingsStore.flushSettings()
                 }
                 await taskStore.resumeTask(taskId)
@@ -429,7 +395,7 @@ async function handleAction(
                 break
             }
             case 'open-location': {
-                const task = taskStore.tasks.find((t) => t.id === taskId)
+                const task = taskStore.getTask(taskId)
                 if (task?.filePath) {
                     try {
                         await openFileLocation(task.filePath)

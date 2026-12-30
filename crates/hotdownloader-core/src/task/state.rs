@@ -93,20 +93,41 @@ impl TaskState {
     }
 
     pub fn insert(&self, task: TaskRecord) -> Result<(), String> {
+        self.insert_many(&[task])
+    }
+
+    pub fn insert_many(&self, records: &[TaskRecord]) -> Result<(), String> {
+        if records.is_empty() {
+            return Ok(());
+        }
         let mut tasks = self.tasks.lock().unwrap();
-        if tasks.iter().any(|t| t.id == task.id) {
+        let ids: std::collections::HashSet<_> = records.iter().map(|t| &t.id).collect();
+        if ids.len() != records.len() || tasks.iter().any(|t| ids.contains(&t.id)) {
             return Err("任务 ID 已存在".into());
         }
-        tasks.push(task.clone());
-        // 先写盘再广播：前端收到事件时，重新加载得到的必须是同一份状态。
-        // 写盘失败则回滚内存，避免出现只能在当前窗口看到的“幽灵任务”。
+        let old_len = tasks.len();
+        tasks.extend_from_slice(records);
         if let Err(e) = self.persist(&tasks) {
-            tasks.pop();
+            tasks.truncate(old_len);
             return Err(e);
         }
-        self.events.updated(task);
-        drop(tasks);
+        for task in records {
+            self.events.updated(task.clone());
+        }
         Ok(())
+    }
+
+    /// 仅复制匹配的历史记录，文件系统查询在释放任务锁后进行。
+    pub(super) fn matching(&self, song: &super::contract::SongInput) -> Vec<TaskRecord> {
+        use super::identity::RecordingIdentity;
+        let identity = RecordingIdentity::from(song);
+        self.tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|task| RecordingIdentity::from(*task).matches(identity))
+            .cloned()
+            .collect()
     }
 
     pub fn update(
@@ -154,16 +175,23 @@ impl TaskState {
     ) -> Result<Vec<TaskRecord>, String> {
         let ids: std::collections::HashSet<_> = ids.iter().collect();
         let mut tasks = self.tasks.lock().unwrap();
-        let old = tasks.clone();
+        let mut old = Vec::new();
         let mut changed = Vec::new();
-        for task in tasks.iter_mut().filter(|task| ids.contains(&task.id)) {
+        for (index, task) in tasks
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, task)| ids.contains(&task.id))
+        {
+            old.push((index, task.clone()));
             if change(task) {
                 changed.push(task.clone());
             }
         }
         if !changed.is_empty() {
             if let Err(error) = self.persist(&tasks) {
-                *tasks = old;
+                for (index, task) in old {
+                    tasks[index] = task;
+                }
                 return Err(error);
             }
             for task in &changed {
@@ -207,7 +235,8 @@ impl TaskState {
         // 迟到的进度事件不得改写已结束、等待恢复或正在处理元数据的任务。
         if matches!(
             tasks[index].status,
-            TaskStatus::Completed
+            TaskStatus::Paused
+                | TaskStatus::Completed
                 | TaskStatus::Error
                 | TaskStatus::Interrupted
                 | TaskStatus::Processing
@@ -239,28 +268,26 @@ impl TaskState {
         self.events.updated(tasks[index].clone());
     }
 
-    pub fn file_complete(&self, id: &str) {
+    pub fn file_complete(&self, id: &str) -> Result<(), String> {
         // 文件传输结束后还有元数据等收尾操作，不能提前标记为 Completed。
-        if let Err(e) = self.update(id, true, |task| {
+        self.update(id, true, |task| {
             task.status = TaskStatus::Processing;
             task.downloaded = task.file_size;
             task.speed = None;
-        }) {
-            log::warn!("更新任务处理状态失败 {id}: {e}");
-        }
+        })
+        .map(|_| ())
     }
 
-    pub fn completed(&self, id: &str, path: &str) {
+    pub fn completed(&self, id: &str, path: &str) -> Result<(), String> {
         // 只有收尾成功后才记录最终文件路径，供“打开文件位置”和删除文件使用。
-        if let Err(e) = self.update(id, true, |task| {
+        self.update(id, true, |task| {
             task.status = TaskStatus::Completed;
             task.file_path = Some(path.to_string());
             task.downloaded = task.file_size;
             task.speed = None;
             task.error_msg = None;
-        }) {
-            log::warn!("更新任务完成状态失败 {id}: {e}");
-        }
+        })
+        .map(|_| ())
     }
 
     pub fn failed(&self, id: &str, message: &str, offset: Option<u64>) {
@@ -273,7 +300,16 @@ impl TaskState {
                 task.downloaded = offset;
             }
         }) {
+            // 存储持续不可用时仍向当前会话报告失败，避免退出的 worker 一直显示为处理中。
             log::warn!("更新任务错误状态失败 {id}: {e}");
+            let _ = self.update(id, false, |task| {
+                task.status = TaskStatus::Error;
+                task.error_msg = Some(format!("{message}（任务记录未保存：{e}）"));
+                task.speed = None;
+                if let Some(offset) = offset {
+                    task.downloaded = offset;
+                }
+            });
         }
     }
 }
@@ -473,6 +509,32 @@ mod tests {
         assert!(state.insert(task(TaskStatus::Waiting)).is_err());
         assert!(state.list().is_empty());
         assert!(events.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn batch_insert_is_atomic_and_failed_completion_never_broadcasts_success() {
+        let repository = Arc::new(MemoryRepository::new(Vec::new()));
+        let events = Arc::new(RecordedEvents::default());
+        let state = TaskState::load(repository.clone(), events.clone()).unwrap();
+        let mut second = task(TaskStatus::Waiting);
+        second.id = "second".into();
+        let records = [task(TaskStatus::Processing), second];
+        repository.fail_save.store(true, Ordering::SeqCst);
+        assert!(state.insert_many(&records).is_err());
+        assert!(events.0.lock().unwrap().is_empty());
+        assert!(state.list().is_empty());
+        repository.fail_save.store(false, Ordering::SeqCst);
+        state.insert_many(&records).unwrap();
+        assert_eq!(repository.saves.load(Ordering::SeqCst), 1);
+        repository.fail_save.store(true, Ordering::SeqCst);
+        assert!(state.completed("task-1", "song.mp3").is_err());
+        assert_eq!(events.0.lock().unwrap().len(), 2);
+        state.failed("task-1", "无法记录完成状态", None);
+        assert_eq!(state.get("task-1").unwrap().status, TaskStatus::Error);
+        assert_eq!(
+            repository.rows.lock().unwrap()[0].status,
+            TaskStatus::Processing
+        );
     }
 
     #[test]

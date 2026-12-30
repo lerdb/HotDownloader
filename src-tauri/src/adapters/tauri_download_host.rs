@@ -127,12 +127,17 @@ impl DownloadProgressSink for TauriDownloadProgressSink {
         progress::emit_progress(&self.app, task_id, downloaded, total, speed);
     }
 
-    fn file_complete(&self, task_id: &str) {
-        progress::emit_file_complete(&self.app, task_id);
+    fn file_complete(&self, task_id: &str) -> Result<(), String> {
+        progress::emit_file_complete(&self.app, task_id)
     }
 
-    fn completed(&self, task_id: &str, final_path: &str, saf_folder_uri: Option<String>) {
-        progress::emit_completed(&self.app, task_id, final_path, saf_folder_uri);
+    fn completed(
+        &self,
+        task_id: &str,
+        final_path: &str,
+        saf_folder_uri: Option<String>,
+    ) -> Result<(), String> {
+        progress::emit_completed(&self.app, task_id, final_path, saf_folder_uri)
     }
 
     fn error(&self, task_id: &str, message: &str) {

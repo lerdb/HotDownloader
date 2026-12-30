@@ -27,17 +27,18 @@ pub fn emit_completed(
     task_id: &str,
     final_path: &str,
     saf_folder_uri: Option<String>,
-) {
+) -> Result<(), String> {
     // 完成状态由后端落盘；页面关闭不影响任务结果。
     app_handle
         .state::<TaskState>()
-        .completed(task_id, final_path);
+        .completed(task_id, final_path)?;
     let payload = events::DownloadCompletedPayload {
         task_id: task_id.to_string(),
         final_path: final_path.to_string(),
         saf_folder_uri,
     };
     let _ = app_handle.emit(events::DOWNLOAD_COMPLETED, payload);
+    Ok(())
 }
 
 pub fn emit_error(app_handle: &AppHandle, task_id: &str, error_msg: &str) {
@@ -65,12 +66,13 @@ pub fn emit_link_expired(app_handle: &AppHandle, task_id: &str, current_offset: 
 }
 
 /// 文件传输完成后先在 Rust 侧进入 processing，元数据处理完成才进入 completed。
-pub fn emit_file_complete(app_handle: &AppHandle, task_id: &str) {
-    app_handle.state::<TaskState>().file_complete(task_id);
+pub fn emit_file_complete(app_handle: &AppHandle, task_id: &str) -> Result<(), String> {
+    app_handle.state::<TaskState>().file_complete(task_id)?;
     let payload = events::DownloadFileCompletePayload {
         task_id: task_id.to_string(),
     };
     let _ = app_handle.emit(events::DOWNLOAD_FILE_COMPLETE, payload);
+    Ok(())
 }
 
 /// 发送元数据写入失败事件，前端弹出警告提示

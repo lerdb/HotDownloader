@@ -1309,7 +1309,7 @@ async fn shared_media_reuses_one_task_and_completed_ledger_after_task_removal() 
     );
     let path = Path::new(rt.environment.default_download_dir()).join("完成.mp3");
     std::fs::write(&path, b"completed audio").unwrap();
-    rt.tasks.completed(&id, path.to_str().unwrap());
+    rt.tasks.completed(&id, path.to_str().unwrap()).unwrap();
     assert_eq!(entry(&rt.monitors, "first").state, State::Downloaded);
     assert_eq!(entry(&rt.monitors, "second").state, State::Downloaded);
     rt.tasks.remove(&id).unwrap();
@@ -1354,7 +1354,9 @@ async fn generated_truncation_is_not_reported_as_a_tag_conflict() {
     };
     let path = Path::new(task.save_path.as_ref().unwrap());
     wave(path, Some(&title), Some("虚构乙、虚构甲"));
-    rt.tasks.completed(&task.id, path.to_str().unwrap());
+    rt.tasks
+        .completed(&task.id, path.to_str().unwrap())
+        .unwrap();
     let report = rt.monitors.scan(&rt).await.unwrap();
     assert_eq!(report.unresolved_count, 0);
     let file = rt
@@ -1428,8 +1430,10 @@ async fn lyric_postprocess_retry_updates_ledger_and_prevents_duplicate_downloads
     let service = TaskService::new(&rt.tasks, &rt.engine, rt.environment.as_ref());
     assert!(service.retry_task(task.id.clone()).await.unwrap());
     assert_eq!(rt.tasks.get(&task.id).unwrap().save_path, task.save_path);
-    rt.tasks.file_complete(&task.id);
-    rt.tasks.completed(&task.id, path.to_str().unwrap());
+    rt.tasks.file_complete(&task.id).unwrap();
+    rt.tasks
+        .completed(&task.id, path.to_str().unwrap())
+        .unwrap();
     let completed = entry(&rt.monitors, "instrumental");
     assert_eq!(completed.state, State::Downloaded);
     assert_eq!(completed.path, task.save_path);
@@ -1611,7 +1615,7 @@ async fn completed_decision_survives_task_removal_and_restart() {
     let m = rt.monitors.save(None, config("歌单")).await.unwrap();
     rt.monitors.tick(&rt).await.unwrap();
     let task = rt.tasks.list()[0].clone();
-    rt.tasks.completed(&task.id, "file-was-moved.mp3");
+    rt.tasks.completed(&task.id, "file-was-moved.mp3").unwrap();
     rt.tasks.remove(&task.id).unwrap();
     assert_eq!(entry(&rt.monitors, "mid1").state, State::Downloaded);
     drop(rt);
@@ -1947,7 +1951,7 @@ async fn manual_completion_while_awaiting_confirmation_is_remembered() {
     let CreateTaskResult::Created { task } = result else {
         panic!("expected task")
     };
-    rt.tasks.completed(&task.id, "moved-away.mp3");
+    rt.tasks.completed(&task.id, "moved-away.mp3").unwrap();
     rt.tasks.remove(&task.id).unwrap();
     assert_eq!(entry(&rt.monitors, "mid1").state, State::Downloaded);
 }
@@ -1979,7 +1983,7 @@ async fn recovery_does_not_attach_an_old_task_to_a_new_dispatch_intent() {
     rt.monitors.save(None, config("歌单")).await.unwrap();
     rt.monitors.tick(&rt).await.unwrap();
     let task = rt.tasks.list()[0].clone();
-    rt.tasks.completed(&task.id, "old.mp3");
+    rt.tasks.completed(&task.id, "old.mp3").unwrap();
     rt.monitors
         .store
         .change::<Entry>("entry", "mid1", |e| {
@@ -2066,7 +2070,7 @@ async fn stale_dispatch_cannot_overwrite_a_concurrent_manual_success() {
     let CreateTaskResult::Created { task } = result else {
         panic!("expected task")
     };
-    rt.tasks.completed(&task.id, "gone.mp3");
+    rt.tasks.completed(&task.id, "gone.mp3").unwrap();
     rt.tasks.remove(&task.id).unwrap();
     rt.monitors.dispatch(&rt, stale, &Ok(())).await.unwrap();
     assert!(rt.tasks.list().is_empty());

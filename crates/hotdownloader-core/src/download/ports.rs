@@ -22,8 +22,13 @@ pub trait CompletionNotifier: Send + Sync {
 pub trait DownloadProgressSink: Send + Sync {
     fn paused(&self, _task_id: &str, _reason: &str) {}
     fn progress(&self, task_id: &str, downloaded: u64, total: u64, speed: u64);
-    fn file_complete(&self, task_id: &str);
-    fn completed(&self, task_id: &str, final_path: &str, saf_folder_uri: Option<String>);
+    fn file_complete(&self, task_id: &str) -> Result<(), String>;
+    fn completed(
+        &self,
+        task_id: &str,
+        final_path: &str,
+        saf_folder_uri: Option<String>,
+    ) -> Result<(), String>;
     fn error(&self, task_id: &str, message: &str);
     fn link_expired(&self, task_id: &str, current_offset: u64);
     fn metadata_error(&self, task_id: &str, message: &str);

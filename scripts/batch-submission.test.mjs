@@ -67,3 +67,22 @@ test('overlapping submissions are rejected and failed requests release the batch
     await assert.rejects(first, /storage unavailable/)
     await batch.run([4], async () => {})
 })
+
+test('chunked submission counts songs and stops before the next chunk', async () => {
+    let progress
+    const batch = createBatchSubmission((state) => {
+        progress = state
+    })
+    const submitted = []
+    await batch.run(
+        [[1, 2], [3]],
+        async (chunk) => {
+            submitted.push(...chunk)
+            void batch.stop()
+        },
+        (chunk) => chunk.length,
+    )
+    assert.deepEqual(submitted, [1, 2])
+    assert.equal(progress.processed, 2)
+    assert.equal(progress.total, 3)
+})

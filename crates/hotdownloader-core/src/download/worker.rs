@@ -15,6 +15,15 @@ use crate::download::transfer::{
     StreamOutcome, StreamWriteContext,
 };
 
+/// 仅重试任务记录写入，避免再次下载或重复执行标签处理。
+async fn save_transition(mut save: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    if save().is_err() {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        save()?;
+    }
+    Ok(())
+}
+
 /// 与 Tauri 无关的完整下载任务循环。运行时提供设置、链接、文件、状态和收尾端口。
 /// 返回任务是否成功完成，供调度器决定是否清理任务上下文。
 pub async fn download_task(
@@ -113,6 +122,7 @@ pub async fn download_task(
             let link_result = tokio::select! {
                 biased;
                 _ = controller.cancel_token.cancelled() => break 'download,
+                _ = controller.paused() => continue 'download,
                 result = fetch_download_link_with_retry(
                     link_provider,
                     &ctx.song_mid,
@@ -240,7 +250,18 @@ pub async fn download_task(
         }
 
         // 请求重试、Range 头及响应校验均由核心处理；这里执行需要文件适配器的动作。
-        let response = match request_download_response(&url, downloaded, &ctx.task_id).await {
+        let request_result = tokio::select! {
+            biased;
+            _ = controller.cancel_token.cancelled() => break 'download,
+            _ = controller.paused() => {
+                file = None;
+                url.clear();
+                key.clear();
+                continue 'download;
+            }
+            result = request_download_response(&url, downloaded, &ctx.task_id) => result,
+        };
+        let response = match request_result {
             Ok(response) => response,
             Err(error) => {
                 log::error!("任务 {} 最终下载请求失败: {}", ctx.task_id, error);
@@ -331,13 +352,16 @@ pub async fn download_task(
                 break 'download;
             }
             StreamOutcome::Paused => {
+                if let Err(error) = writer.flush() {
+                    progress_sink.error(&ctx.task_id, &format!("刷新文件缓冲区失败: {error}"));
+                    break 'download;
+                }
+                file = None;
+                url.clear();
+                key.clear();
                 if controller.wait_for_resume_or_cancel().await {
                     break 'download;
                 }
-                // 恢复后重新获取链接；关闭旧句柄后，下次按当前偏移打开文件。
-                url.clear();
-                key.clear();
-                file = None;
                 continue 'download;
             }
             StreamOutcome::Retry => {
@@ -357,7 +381,13 @@ pub async fn download_task(
     // 下载成功后，根据设置决定是否写入 metadata（歌词/封面）
     if completed_ok {
         // 文件传输结束，先通知 Rust 任务状态进入 processing，再执行收尾处理。
-        progress_sink.file_complete(&ctx.task_id);
+        if let Err(error) = save_transition(|| progress_sink.file_complete(&ctx.task_id)).await {
+            progress_sink.error(
+                &ctx.task_id,
+                &format!("音频已保存，无法记录处理状态：{error}"),
+            );
+            return false;
+        }
 
         // 只有资源获取、标签和附属文件均完成后才发布成功。
         let postprocess_request = PostprocessRequest {
@@ -393,7 +423,17 @@ pub async fn download_task(
             download_dir.clone()
         };
         if completed_ok {
-            progress_sink.completed(&ctx.task_id, &final_display_path, saf_folder_uri.clone());
+            if let Err(error) = save_transition(|| {
+                progress_sink.completed(&ctx.task_id, &final_display_path, saf_folder_uri.clone())
+            })
+            .await
+            {
+                progress_sink.error(
+                    &ctx.task_id,
+                    &format!("文件已保存至 {final_display_path}，无法记录完成状态：{error}"),
+                );
+                completed_ok = false;
+            }
         }
     }
 
@@ -460,15 +500,26 @@ mod tests {
         errors: StdMutex<Vec<String>>,
         file_completions: AtomicUsize,
         completions: AtomicUsize,
+        reject_completion: bool,
     }
 
     impl DownloadProgressSink for RecordingSink {
         fn progress(&self, _task_id: &str, _downloaded: u64, _total: u64, _speed: u64) {}
-        fn file_complete(&self, _task_id: &str) {
+        fn file_complete(&self, _task_id: &str) -> Result<(), String> {
             self.file_completions.fetch_add(1, Ordering::Relaxed);
+            Ok(())
         }
-        fn completed(&self, _task_id: &str, _final_path: &str, _saf_folder_uri: Option<String>) {
+        fn completed(
+            &self,
+            _task_id: &str,
+            _final_path: &str,
+            _saf_folder_uri: Option<String>,
+        ) -> Result<(), String> {
             self.completions.fetch_add(1, Ordering::Relaxed);
+            if self.reject_completion {
+                return Err("写盘失败".into());
+            }
+            Ok(())
         }
         fn error(&self, _task_id: &str, message: &str) {
             self.errors.lock().unwrap().push(message.to_string());
@@ -505,7 +556,8 @@ mod tests {
             cancel_token: CancellationToken::new(),
             pause_flag: Arc::new(AtomicBool::new(false)),
             resume_notify: Arc::new(Notify::new()),
-            url_ready: Arc::new(Notify::new()),
+            pause_notify: Arc::new(Notify::new()),
+            slot: None,
             delete_file_on_cancel: Arc::new(AtomicBool::new(false)),
             final_path: Arc::new(Mutex::new(None)),
             sidecar_final_paths: Arc::new(Mutex::new(Vec::new())),
@@ -596,7 +648,11 @@ mod tests {
         }
     }
 
-    async fn assert_worker_failure(capacity: Option<usize>, expected: &str) {
+    async fn assert_worker_failure(
+        capacity: Option<usize>,
+        expected: &str,
+        reject_completion: bool,
+    ) {
         use std::io::{Read, Write};
         use std::time::{Duration, Instant};
         let path = std::env::temp_dir().join(format!(
@@ -664,14 +720,18 @@ mod tests {
             cancel_token: CancellationToken::new(),
             pause_flag: Arc::new(AtomicBool::new(false)),
             resume_notify: Arc::new(Notify::new()),
-            url_ready: Arc::new(Notify::new()),
+            pause_notify: Arc::new(Notify::new()),
+            slot: None,
             delete_file_on_cancel: Arc::new(AtomicBool::new(false)),
             final_path: Arc::new(Mutex::new(None)),
             sidecar_final_paths: Arc::new(Mutex::new(Vec::new())),
             started: Arc::new(AtomicBool::new(true)),
             done: Arc::new(Notify::new()),
         };
-        let sink = RecordingSink::default();
+        let sink = RecordingSink {
+            reject_completion,
+            ..RecordingSink::default()
+        };
         let readonly = ReadOnlyFile {
             capacity: capacity.unwrap_or(1),
         };
@@ -702,7 +762,11 @@ mod tests {
                         &LocalDownloadFileOpener
                     },
                     file_deleter: &LocalFileDeleter,
-                    postprocessor: &FailedPostprocessor,
+                    postprocessor: if reject_completion {
+                        &NoopDownloadPostprocessor
+                    } else {
+                        &FailedPostprocessor
+                    },
                 },
             ),
         )
@@ -724,7 +788,10 @@ mod tests {
             sink.file_completions.load(Ordering::Relaxed),
             usize::from(capacity.is_none())
         );
-        assert_eq!(sink.completions.load(Ordering::Relaxed), 0);
+        assert_eq!(
+            sink.completions.load(Ordering::Relaxed),
+            if reject_completion { 2 } else { 0 }
+        );
         let errors = sink.errors.lock().unwrap();
         assert_eq!(errors.len(), 1);
         assert!(
@@ -736,16 +803,21 @@ mod tests {
 
     #[tokio::test]
     async fn worker_does_not_complete_after_os_write_failure() {
-        assert_worker_failure(Some(1), "写入文件失败").await;
+        assert_worker_failure(Some(1), "写入文件失败", false).await;
     }
 
     #[tokio::test]
     async fn worker_does_not_complete_after_buffer_flush_failure() {
-        assert_worker_failure(Some(1024), "刷新文件缓冲区失败").await;
+        assert_worker_failure(Some(1024), "刷新文件缓冲区失败", false).await;
+    }
+
+    #[tokio::test]
+    async fn worker_retries_completion_write_without_reporting_false_success() {
+        assert_worker_failure(None, "文件已保存至", true).await;
     }
 
     #[tokio::test]
     async fn worker_keeps_audio_and_reports_error_when_postprocess_fails() {
-        assert_worker_failure(None, super::super::postprocess::POSTPROCESS_FAILED).await;
+        assert_worker_failure(None, super::super::postprocess::POSTPROCESS_FAILED, false).await;
     }
 }

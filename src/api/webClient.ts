@@ -76,7 +76,7 @@ async function checkAccess(candidate: string): Promise<boolean> {
     webSession.error = ''
     authorization = candidate
     try {
-        await webRequest<unknown[]>('/api/tasks')
+        await webRequest('/api/queue')
         webSession.authorized = true
         if (candidate) sessionStorage.setItem(CREDENTIAL_KEY, candidate)
         else sessionStorage.removeItem(CREDENTIAL_KEY)

@@ -216,6 +216,8 @@ fn sse_frame(event: &str, data: &str) -> Bytes {
 
 fn event_stream(runtime: Arc<ServerRuntime>) -> Response<HttpBody> {
     let mut events = runtime.events.subscribe();
+    let mut queue = runtime.engine.queue.subscribe();
+    queue.mark_changed();
     let (sender, receiver) = mpsc::channel::<Bytes>(64);
 
     // 先订阅，再发快照。两者之间发生的更新会作为增量事件补发。
@@ -240,6 +242,13 @@ fn event_stream(runtime: Arc<ServerRuntime>) -> Response<HttpBody> {
         let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
         loop {
             tokio::select! {
+                result = queue.changed() => {
+                    if result.is_err() { break; }
+                    let status = json!(&*queue.borrow_and_update()).to_string();
+                    if sender.send(sse_frame("queue-updated", &status)).await.is_err() {
+                        break;
+                    }
+                }
                 event = events.recv() => {
                     let frame = match event {
                         Ok(event) => sse_frame(event.name, &event.data),
@@ -643,6 +652,16 @@ pub async fn handle(
         (Method::POST, "/api/tasks") => match read_json(request).await {
             Ok(value) => match serde_json::from_value::<CreateTaskRequest>(value) {
                 Ok(input) => match service.create_download_task(input).await {
+                    Ok(result) => json_response(StatusCode::OK, json!(result)),
+                    Err(error) => error_response(StatusCode::BAD_REQUEST, error),
+                },
+                Err(error) => error_response(StatusCode::BAD_REQUEST, error.to_string()),
+            },
+            Err(error) => error_response(StatusCode::BAD_REQUEST, error),
+        },
+        (Method::POST, "/api/tasks/batch") => match read_json(request).await {
+            Ok(value) => match serde_json::from_value::<Vec<CreateTaskRequest>>(value) {
+                Ok(input) => match service.create_download_tasks(input).await {
                     Ok(result) => json_response(StatusCode::OK, json!(result)),
                     Err(error) => error_response(StatusCode::BAD_REQUEST, error),
                 },

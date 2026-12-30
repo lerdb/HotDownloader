@@ -8,7 +8,7 @@ export interface SubmissionProgress {
 /** 停止后不再发起下一项；已经提交的请求完成后再报告整批停止。 */
 export function createBatchSubmission(
     update: (state: SubmissionProgress) => void,
-    interval = 100,
+    interval = 0,
 ) {
     let controller: AbortController | undefined
     let pending: Promise<void> | undefined
@@ -23,6 +23,7 @@ export function createBatchSubmission(
         run<T>(
             items: readonly T[],
             submit: (item: T, signal: AbortSignal) => Promise<unknown>,
+            weight: (item: T) => number = () => 1,
         ): Promise<void> {
             if (state.running)
                 return Promise.reject(
@@ -34,7 +35,7 @@ export function createBatchSubmission(
                 running: true,
                 stopping: false,
                 processed: 0,
-                total: items.length,
+                total: items.reduce((sum, item) => sum + weight(item), 0),
             }
             publish()
             pending = (async () => {
@@ -42,9 +43,10 @@ export function createBatchSubmission(
                     for (const item of items) {
                         if (current.signal.aborted) break
                         await submit(item, current.signal)
-                        state.processed++
+                        state.processed += weight(item)
                         publish()
                         if (
+                            interval > 0 &&
                             !current.signal.aborted &&
                             state.processed < state.total
                         ) {

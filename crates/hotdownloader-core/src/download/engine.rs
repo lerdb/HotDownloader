@@ -16,16 +16,55 @@ use super::ports::{CompletionNotifier, FileDeleter};
 /// Rust 重试命令据此从持久化任务记录重建下载器上下文。
 pub const ERR_TASK_CONTEXT_MISSING: &str = "TASK_CONTEXT_MISSING";
 
-/// 并发槽位守卫：任务无论以何种方式结束（正常/取消/panic）都会归还槽位并唤醒调度器。
-struct ActiveDownloadGuard {
-    counter: Arc<AtomicU32>,
-    notify: Arc<Notify>,
+/// 新任务和暂停后恢复的 worker 共享同一并发上限。
+struct DownloadSlots {
+    active: AtomicU32,
+    limit: AtomicU32,
+    available: Notify,
+    scheduler: Arc<Notify>,
+}
+
+impl DownloadSlots {
+    fn try_acquire(&self) -> bool {
+        let mut active = self.active.load(Ordering::SeqCst);
+        while active < self.limit.load(Ordering::SeqCst) {
+            match self.active.compare_exchange_weak(
+                active,
+                active + 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => return true,
+                Err(current) => active = current,
+            }
+        }
+        false
+    }
+
+    fn wake(&self) {
+        self.available.notify_waiters();
+        self.scheduler.notify_one();
+    }
+}
+
+/// 仅正在执行的 worker 持有，暂停和退出（含 panic）都只归还一次。
+pub(crate) struct ActiveDownloadGuard {
+    slots: Arc<DownloadSlots>,
+    held: AtomicBool,
+}
+
+impl ActiveDownloadGuard {
+    fn release(&self) {
+        if self.held.swap(false, Ordering::SeqCst) {
+            self.slots.active.fetch_sub(1, Ordering::SeqCst);
+            self.slots.wake();
+        }
+    }
 }
 
 impl Drop for ActiveDownloadGuard {
     fn drop(&mut self) {
-        self.counter.fetch_sub(1, Ordering::SeqCst);
-        self.notify.notify_one();
+        self.release();
     }
 }
 
@@ -53,7 +92,8 @@ pub struct TaskController {
     pub cancel_token: CancellationToken,
     pub pause_flag: Arc<AtomicBool>,
     pub resume_notify: Arc<Notify>,
-    pub url_ready: Arc<Notify>,
+    pub pause_notify: Arc<Notify>,
+    pub(crate) slot: Option<Arc<ActiveDownloadGuard>>,
     /// 取消时是否需要删除文件
     pub delete_file_on_cancel: Arc<AtomicBool>,
     /// 下载线程确定的最终文件路径（供外部删除使用）
@@ -67,19 +107,37 @@ pub struct TaskController {
 }
 
 impl TaskController {
-    /// 暂停期间等待恢复或取消；先检查标志，再订阅通知，避免恢复与等待交错时卡住。
-    /// 返回 true 表示任务被取消，调用方应直接退出下载循环。
+    pub async fn paused(&self) {
+        while !self.pause_flag.load(Ordering::SeqCst) {
+            self.pause_notify.notified().await;
+        }
+    }
+
+    /// 先释放并发名额；恢复时与新任务竞争名额，等待期间仍响应取消和再次暂停。
     pub async fn wait_for_resume_or_cancel(&self) -> bool {
+        if let Some(slot) = &self.slot {
+            slot.release();
+        }
         loop {
             if self.cancel_token.is_cancelled() {
                 return true;
             }
-            if !self.pause_flag.load(Ordering::SeqCst) {
+            if self.pause_flag.load(Ordering::SeqCst) {
+                tokio::select! {
+                    _ = self.cancel_token.cancelled() => return true,
+                    _ = self.resume_notify.notified() => continue,
+                }
+            }
+            let Some(slot) = &self.slot else { return false };
+            let available = slot.slots.available.notified();
+            if slot.slots.try_acquire() {
+                slot.held.store(true, Ordering::SeqCst);
                 return false;
             }
             tokio::select! {
                 _ = self.cancel_token.cancelled() => return true,
-                _ = self.resume_notify.notified() => {},
+                _ = self.pause_notify.notified() => {},
+                _ = available => {},
             }
         }
     }
@@ -93,8 +151,7 @@ pub struct DownloadEngine {
     notifier: Arc<dyn CompletionNotifier>,
     ready_tasks: Arc<Mutex<VecDeque<TaskContext>>>,
     active_controllers: Arc<Mutex<HashMap<String, TaskController>>>,
-    max_concurrent: Arc<AtomicU32>,
-    active_downloads: Arc<AtomicU32>,
+    slots: Arc<DownloadSlots>,
     scheduler_notify: Arc<Notify>,
     task_contexts: Arc<Mutex<HashMap<String, TaskContext>>>,
     /// 存储任务最终文件路径（普通路径或 SAF URI），用于删除文件
@@ -135,6 +192,7 @@ impl DownloadEngine {
         file_deleter: Arc<dyn FileDeleter>,
         notifier: Arc<dyn CompletionNotifier>,
     ) -> Self {
+        let scheduler_notify = Arc::new(Notify::new());
         DownloadEngine {
             queue: Arc::new(super::queue::QueueControl::default()),
             runner,
@@ -142,9 +200,13 @@ impl DownloadEngine {
             notifier,
             ready_tasks: Arc::new(Mutex::new(VecDeque::new())),
             active_controllers: Arc::new(Mutex::new(HashMap::new())),
-            max_concurrent: Arc::new(AtomicU32::new(3)),
-            active_downloads: Arc::new(AtomicU32::new(0)),
-            scheduler_notify: Arc::new(Notify::new()),
+            slots: Arc::new(DownloadSlots {
+                active: AtomicU32::new(0),
+                limit: AtomicU32::new(3),
+                available: Notify::new(),
+                scheduler: scheduler_notify.clone(),
+            }),
+            scheduler_notify,
             task_contexts: Arc::new(Mutex::new(HashMap::new())),
             final_paths: Arc::new(Mutex::new(HashMap::new())),
             sidecar_paths: Arc::new(Mutex::new(HashMap::new())),
@@ -164,7 +226,8 @@ impl DownloadEngine {
             cancel_token: CancellationToken::new(),
             pause_flag: Arc::new(AtomicBool::new(false)),
             resume_notify: Arc::new(Notify::new()),
-            url_ready: Arc::new(Notify::new()),
+            pause_notify: Arc::new(Notify::new()),
+            slot: None,
             delete_file_on_cancel: Arc::new(AtomicBool::new(false)),
             final_path: ctx.final_path.clone(),
             sidecar_final_paths: Arc::new(Mutex::new(Vec::new())),
@@ -217,7 +280,8 @@ impl DownloadEngine {
             cancel_token: CancellationToken::new(),
             pause_flag: Arc::new(AtomicBool::new(false)),
             resume_notify: Arc::new(Notify::new()),
-            url_ready: Arc::new(Notify::new()),
+            pause_notify: Arc::new(Notify::new()),
+            slot: None,
             delete_file_on_cancel: Arc::new(AtomicBool::new(false)),
             final_path: ctx.final_path.clone(), // 共享同一个 final_path
             sidecar_final_paths: Arc::new(Mutex::new(Vec::new())),
@@ -250,6 +314,7 @@ impl DownloadEngine {
     pub async fn pause(&self, task_id: &str) {
         if let Some(ctrl) = self.active_controllers.lock().await.get(task_id) {
             ctrl.pause_flag.store(true, Ordering::SeqCst);
+            ctrl.pause_notify.notify_one();
         }
     }
 
@@ -266,8 +331,8 @@ impl DownloadEngine {
 
     /// 设置并发数（同步，无需 Tokio 上下文）
     pub fn set_concurrency(&self, max: u32) {
-        self.max_concurrent.store(max, Ordering::SeqCst);
-        self.scheduler_notify.notify_one();
+        self.slots.limit.store(max, Ordering::SeqCst);
+        self.slots.wake();
     }
 
     /// 调度循环（在后台 Tokio 任务中运行）
@@ -283,8 +348,8 @@ impl DownloadEngine {
                     self.ready_tasks.lock().await.push_front(ctx);
                     break;
                 }
-                let current = self.active_downloads.load(Ordering::SeqCst);
-                let max = self.max_concurrent.load(Ordering::SeqCst);
+                let current = self.slots.active.load(Ordering::SeqCst);
+                let max = self.slots.limit.load(Ordering::SeqCst);
                 if current >= max {
                     self.ready_tasks.lock().await.push_front(ctx);
                     break;
@@ -317,7 +382,11 @@ impl DownloadEngine {
                             } else if ctrl.pause_flag.load(Ordering::SeqCst) {
                                 Some(ctrl)
                             } else {
-                                // 设置 started 并标记可以启动
+                                // 恢复中的 worker 也会争用名额，必须原子预留。
+                                if !self.slots.try_acquire() {
+                                    self.ready_tasks.lock().await.push_front(ctx);
+                                    break;
+                                }
                                 ctrl.started.store(true, Ordering::SeqCst);
                                 should_start = true;
                                 Some(ctrl)
@@ -345,28 +414,21 @@ impl DownloadEngine {
                         continue;
                     }
 
-                    self.active_downloads.fetch_add(1, Ordering::SeqCst);
-                    let active_downloads = self.active_downloads.clone();
-                    let scheduler_notify = self.scheduler_notify.clone();
+                    let slot = Arc::new(ActiveDownloadGuard {
+                        slots: self.slots.clone(),
+                        held: AtomicBool::new(true),
+                    });
                     let runner = self.runner.clone();
                     let task_id = ctx.task_id.clone();
                     let engine = self.clone();
-                    let ctrl_clone = ctrl.clone();
+                    let mut ctrl_clone = ctrl.clone();
+                    ctrl_clone.slot = Some(slot);
 
                     let notify_song_title = ctx.song_info.title.clone();
                     let notify_artist = ctx.song_info.artist.clone();
                     let notifier = self.notifier.clone();
 
                     tokio::spawn(async move {
-                        // 并发槽位守卫：无论任务是正常结束、被取消还是中途 panic，
-                        // 都保证 active_downloads 会被归还并唤醒调度器。
-                        // （旧实现把 fetch_sub 写在函数末尾，一旦下载任务 panic 就永远不会执行，
-                        //   槽位会永久泄漏，最终所有任务都停在“等待中”。）
-                        let _slot = ActiveDownloadGuard {
-                            counter: active_downloads.clone(),
-                            notify: scheduler_notify.clone(),
-                        };
-
                         // 捕获 download_task 内部的 panic（例如第三方库按字节切分多字节字符串），
                         // 把 panic 转成任务级错误，避免整个应用被 panic = "abort" 直接终止，
                         // 也避免任务永远停在“处理中”。
@@ -455,7 +517,7 @@ impl DownloadEngine {
         if let Some(ctrl) = &controller {
             ctrl.cancel_token.cancel();
             ctrl.resume_notify.notify_one();
-            ctrl.url_ready.notify_one();
+            ctrl.pause_notify.notify_one();
         }
 
         // 4. 如果任务已启动，等待其退出
@@ -622,7 +684,8 @@ mod tests {
             cancel_token: CancellationToken::new(),
             pause_flag: Arc::new(AtomicBool::new(true)),
             resume_notify: Arc::new(Notify::new()),
-            url_ready: Arc::new(Notify::new()),
+            pause_notify: Arc::new(Notify::new()),
+            slot: None,
             delete_file_on_cancel: Arc::new(AtomicBool::new(false)),
             final_path: Arc::new(Mutex::new(None)),
             sidecar_final_paths: Arc::new(Mutex::new(Vec::new())),
@@ -632,6 +695,86 @@ mod tests {
 
         controller.cancel_token.cancel();
         assert!(controller.wait_for_resume_or_cancel().await);
+    }
+
+    fn test_context(id: &str) -> TaskContext {
+        TaskContext {
+            task_id: id.into(),
+            platform: Platform::QqMusic,
+            song_id: 1,
+            song_mid: "mid".into(),
+            url: String::new(),
+            save_path: "/tmp/song.mp3".into(),
+            quality: "320kmp3".into(),
+            quality_filename: "song.mp3".into(),
+            key: String::new(),
+            file_size: 100,
+            downloaded_offset: 0,
+            song_info: SongInfo {
+                title: "歌曲".into(),
+                artist: "歌手".into(),
+                album: "专辑".into(),
+                quality: "320kmp3".into(),
+                cover_url: String::new(),
+            },
+            final_path: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    #[tokio::test]
+    async fn paused_worker_yields_slot_and_resume_waits_for_capacity() {
+        struct PausingRunner(tokio::sync::mpsc::UnboundedSender<String>, Arc<Notify>);
+        impl DownloadTaskRunner for PausingRunner {
+            fn run(&self, ctx: TaskContext, ctrl: TaskController) -> BoxFuture<'static, bool> {
+                let events = self.0.clone();
+                let finish = self.1.clone();
+                Box::pin(async move {
+                    events.send(ctx.task_id.clone()).unwrap();
+                    if ctx.task_id == "a" {
+                        ctrl.paused().await;
+                        if ctrl.wait_for_resume_or_cancel().await {
+                            return false;
+                        }
+                        events.send("resumed".into()).unwrap();
+                    } else {
+                        finish.notified().await;
+                    }
+                    true
+                })
+            }
+            fn report_error(&self, _: &str, msg: &str) {
+                panic!("{msg}")
+            }
+        }
+        let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let finish = Arc::new(Notify::new());
+        let engine = DownloadEngine::new(
+            Arc::new(PausingRunner(send, finish.clone())),
+            Arc::new(LocalFileDeleter),
+            Arc::new(crate::download::ports::NoopCompletionNotifier),
+        );
+        engine.set_concurrency(1);
+        engine.add_task(test_context("a")).await;
+        engine.add_task(test_context("b")).await;
+        let scheduler = tokio::spawn({
+            let engine = engine.clone();
+            async move { engine.run_scheduler().await }
+        });
+        tokio::time::timeout(Duration::from_secs(3), async {
+            assert_eq!(events.recv().await.unwrap(), "a");
+            engine.pause("a").await;
+            assert_eq!(events.recv().await.unwrap(), "b");
+            engine.resume("a").await;
+            tokio::task::yield_now().await;
+            assert!(events.try_recv().is_err());
+            finish.notify_one();
+            assert_eq!(events.recv().await.unwrap(), "resumed");
+            engine.wait_for_task_exit("a").await;
+            assert_eq!(engine.slots.active.load(Ordering::SeqCst), 0);
+        })
+        .await
+        .unwrap();
+        scheduler.abort();
     }
 
     #[tokio::test]
@@ -653,29 +796,7 @@ mod tests {
             let engine = engine.clone();
             async move { engine.run_scheduler().await }
         });
-        engine
-            .add_task(TaskContext {
-                task_id: "task-1".into(),
-                platform: Platform::QqMusic,
-                song_id: 1,
-                song_mid: "mid".into(),
-                url: String::new(),
-                save_path: "/tmp/song.mp3".into(),
-                quality: "320kmp3".into(),
-                quality_filename: "song.mp3".into(),
-                key: String::new(),
-                file_size: 100,
-                downloaded_offset: 0,
-                song_info: SongInfo {
-                    title: "歌曲".into(),
-                    artist: "歌手".into(),
-                    album: "专辑".into(),
-                    quality: "320kmp3".into(),
-                    cover_url: String::new(),
-                },
-                final_path: Arc::new(Mutex::new(None)),
-            })
-            .await;
+        engine.add_task(test_context("task-1")).await;
         engine.pause("task-1").await;
         let mut second = engine
             .task_contexts

@@ -5,7 +5,7 @@ use tokio::{sync::Notify, time::Instant};
 
 pub const QUEUE_PAUSED: &str = "下载队列已暂停";
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueStatus {
     pub paused: bool,
@@ -120,6 +120,7 @@ pub struct QueueControl {
     request: tokio::sync::Mutex<Option<Instant>>,
     interval: Duration,
     pub changed: Notify,
+    updates: tokio::sync::watch::Sender<QueueStatus>,
 }
 
 impl Default for QueueControl {
@@ -129,11 +130,26 @@ impl Default for QueueControl {
             request: tokio::sync::Mutex::new(None),
             interval: Duration::from_secs(1),
             changed: Notify::new(),
+            updates: tokio::sync::watch::channel(QueueStatus::default()).0,
         }
     }
 }
 
 impl QueueControl {
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<QueueStatus> {
+        self.updates.subscribe()
+    }
+
+    fn publish(&self, status: &QueueStatus) {
+        self.updates.send_if_modified(|last| {
+            if last == status {
+                return false;
+            }
+            *last = status.clone();
+            true
+        });
+    }
+
     pub fn status(&self) -> QueueStatus {
         self.state.lock().unwrap().status.clone()
     }
@@ -141,6 +157,7 @@ impl QueueControl {
         let mut state = self.state.lock().unwrap();
         state.status.paused = true;
         state.status.reason = Some(reason);
+        self.publish(&state.status);
         self.changed.notify_one();
     }
     pub fn remember_paused(&self, id: &str) {
@@ -150,6 +167,7 @@ impl QueueControl {
         let mut state = self.state.lock().unwrap();
         state.status = QueueStatus::default();
         state.failed_songs.clear();
+        self.publish(&state.status);
         self.changed.notify_one();
         state.paused_tasks.drain().collect()
     }
@@ -229,6 +247,9 @@ impl QueueControl {
                         pause_reason = Some(format!("{summary}，已停止派发新任务。最后响应：{error}。请检查账号、网络或稍后恢复队列。"));
                     }
                 }
+            }
+            if pause_reason.is_none() {
+                self.publish(&state.status);
             }
         }
         if let Some(reason) = pause_reason {

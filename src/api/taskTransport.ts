@@ -16,6 +16,8 @@ export interface BatchTaskResult {
     errors: string[]
 }
 
+export type BatchCreateItem = { Ok: CreateTaskResult } | { Err: string }
+
 export interface QueueStatus {
     paused: boolean
     reason: string | null
@@ -37,6 +39,7 @@ export interface TaskEventHandlers {
     ): void
     /** 收到事件或心跳的时间，用于显示当前进度最近一次得到服务响应的时刻。 */
     activity(at: number): void
+    queue(status: QueueStatus): void
     settings(snapshot: SettingsSnapshot): void
     snapshot(tasks: TaskRecord[]): void
     updated(task: TaskRecord): void
@@ -49,6 +52,7 @@ export interface TaskEventHandlers {
 export interface TaskTransport {
     list(): Promise<TaskRecord[]>
     create(request: CreateTaskRequest): Promise<CreateTaskResult>
+    createBatch(requests: CreateTaskRequest[]): Promise<BatchCreateItem[]>
     pause(taskId: string): Promise<void>
     resume(taskId: string): Promise<void>
     cancel(taskId: string, deleteFile: boolean): Promise<void>
