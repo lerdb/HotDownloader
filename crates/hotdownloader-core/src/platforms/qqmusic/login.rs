@@ -1123,7 +1123,7 @@ fn credentials_from_settings(settings: &Value) -> Option<LoginCredentials> {
 /// JSON 字符串，包含 `qrcode_id` 和 `qr_base64` 字段。
 pub async fn create_qr_login(store: Arc<dyn LoginCredentialStore>) -> Result<String, String> {
     // 安装 rustls 默认 CryptoProvider，避免 TLS 后端不确定导致的 panic。
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let param = json!({
         "tmeAppID": "qqmusic",
