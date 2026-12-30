@@ -106,7 +106,7 @@ cargo run --manifest-path crates/hotdownloader-server/Cargo.toml
 
 ## 修改配置
 
-网页设置页用于修改下载音质、并发数、命名规则和 QQ 登录凭据。服务监听、访问认证、数据目录与日志级别通过以下环境变量配置。
+网页设置页用于修改下载音质、并发数、命名规则和 QQ 登录凭据。下载根目录由部署环境指定。`directoryTemplate` 可指定最多四级相对子目录，例如 `{artist}/{album}`，留空直接写入根目录。模板最长 512 个 UTF-8 字节，禁止盘符、冒号、绝对路径和 `.`、`..` 目录。服务监听、访问认证、数据目录与日志级别通过以下环境变量配置。
 
 ### 环境变量
 
@@ -432,7 +432,7 @@ Web 版 QQ 歌单详情也提供「添加歌单监控」，自动带入歌单名
 
 长歌单下载时，顶部显示当前浏览器批量提交进度，可选择“停止后续提交”；已经提交的请求会完成，后续歌曲不再建立任务。任务页支持暂停/恢复队列、暂停/恢复所选任务、取消全部未完成任务，以及按当前状态清除全部分页中的任务。取消队列或全部等待任务时会先停止当前浏览器批量提交，并保持队列暂停；这些清除操作默认保留磁盘文件。
 
-QQ 取链请求在下载任务间共享至少 1 秒的请求间隔。连续 3 首不同歌曲取链异常，或接口明确返回限流、验证码提示时，队列会暂停并显示最后响应。它用于阻止错误扩散，不据此判断确定的风控原因。检查账号、网络或稍后再点击“恢复队列”；原有错误任务可在选择音质后重试，复用任务 ID。批量重试也可停止后续提交。重新选择不同品质时会重新计算目标路径并保留旧片段。
+QQ 取链请求在下载任务间共享至少 1 秒的请求间隔。连续 3 首不同歌曲取链异常，或接口明确返回限流、验证码提示时，队列会暂停并显示最后响应。它用于阻止错误扩散，不据此判断确定的风控原因。检查账号、网络或稍后再点击“恢复队列”；普通错误任务可在选择音质后重试，复用任务 ID。带有 `audioCheckpoint` 的任务默认校验音频后只重试收尾，文件变化时需恢复原文件或重新添加任务。批量重试也可停止后续提交。重新选择不同品质时会重新计算目标路径并保留旧片段。
 
 队列门控状态作用于当前服务进程，重启后的任务继续遵守下述恢复规则。
 
@@ -507,15 +507,17 @@ docker logs -f hotdownloader
 
 - `GET /api/tasks`：当前完整任务快照。
 - `POST /api/tasks`：提交 `CreateTaskRequest`，成功后返回 `CreateTaskResult`。
+- `POST /api/tasks/batch` 接收由 1 至 50 个 `CreateTaskRequest` 组成的 JSON 数组。响应按输入顺序逐项返回，`Ok` 字段承载 `CreateTaskResult`，`Err` 字段承载单项错误原因。例如 `[{"Ok":{"outcome":"cancelled"}},{"Err":"不支持的平台"}]`。客户端应逐项检查 `outcome` 和任务状态。仅对 `needs_confirmation` 项补充 `duplicateAction` 后重新提交。请求结构或数量无效时整批返回 HTTP 400。
 - `POST /api/tasks/{id}/pause|resume|retry|cancel|remove`：控制单个任务。取消和删除可传 `{"deleteFile":true}`。
 - `POST /api/tasks/remove`：批量删除，传 `{"taskIds":["..."],"deleteFile":false}`。
 - `GET /api/events`：SSE。连接后先发送任务与设置快照，再推送任务更新、设置更新和心跳。重连时通过快照同步视图。
 
-事件类型包括 `task-updated`、`task-removed` 和 `settings-updated`。
+初始快照为 `task-snapshot` 和 `settings-snapshot`。增量事件包括 `task-updated`、`task-removed` 和 `settings-updated`。连接建立时及队列状态变化时发送 `queue-updated`，载荷与 `GET /api/queue` 一致。
 
 - `GET /api/queue`：队列暂停状态、原因与连续取链异常计数。
 - `POST /api/queue/pause`、`POST /api/queue/resume`：暂停与恢复队列。
-- `POST /api/tasks/control`：按 `taskIds` 或 `statuses` 选择范围，`action` 为 `pause`、`resume` 或 `remove`；按状态操作覆盖所有分页，清除可通过 `deleteFile` 指定是否删除文件。
+- `POST /api/tasks/control`：暂停、恢复和移除分别用 `pause`、`resume`、`remove`，通过 `taskIds` 或 `statuses` 二选一指定范围。按状态操作覆盖所有分页，清除可通过 `deleteFile` 指定是否删除文件。
+- 优先下载使用同一控制端点，传 `{"action":"prioritize","taskIds":["a","b"]}`。仅支持明确的任务 ID，不能请求删除文件。只前移仍在就绪队列中的任务，保留组内顺序，不打断正在下载的任务，不恢复暂停队列。优先顺序仅在当前进程有效，历史记录顺序不变。
 - `POST /api/tasks/{id}/retry`：可提交 `{"quality":"flac"}` 重选音质；省略时沿用已有重试规则。
 
 ### 设置与健康检查
