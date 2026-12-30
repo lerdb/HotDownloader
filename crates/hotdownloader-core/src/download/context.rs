@@ -31,6 +31,7 @@ pub struct TaskContext {
     #[allow(dead_code)]
     pub key: String,
     pub file_size: u64,
+    pub audio_checkpoint: Option<crate::task::contract::AudioCheckpoint>,
     pub downloaded_offset: u64,
     pub song_info: SongInfo,
     /// 平台提供的真实品质文件名，降级时与品质和大小一起更新。

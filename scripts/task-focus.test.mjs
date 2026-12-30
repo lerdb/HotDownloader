@@ -49,7 +49,7 @@ test('leaving task view or clearing focus restores normal tab filtering', () => 
     assert.deepEqual(filterTasks(tasks, 'all', ''), tasks)
 })
 
-async function taskSession(list) {
+async function taskSession(list, actions = {}) {
     let handlers,
         queueReads = 0
     const timers = new Map()
@@ -60,6 +60,7 @@ async function taskSession(list) {
         '../api/taskTransport': {
             taskTransport: {
                 list,
+                ...actions,
                 createBatch: async () => [],
                 queueStatus: async () => {
                     queueReads++
@@ -155,5 +156,36 @@ test('late HTTP fallback cannot overwrite a newer SSE snapshot or hold up events
     await new Promise((done) => setImmediate(done))
     assert.equal(store.tasks.length, 1)
     assert.equal(store.getTask('live').status, 'paused')
+    cleanup()
+})
+
+test('mixed retries preserve completed audio and interrupted tasks resume in chunks', async () => {
+    const retries = []
+    const sizes = []
+    const { store, handlers, cleanup } = await taskSession(async () => [], {
+        retry: async (id, quality) => {
+            retries.push([id, quality])
+            return true
+        },
+        controlTasks: async ({ action, taskIds }) => {
+            assert.equal(action, 'resume')
+            sizes.push(taskIds.length)
+            return { succeeded: taskIds.length, failed: 0, errors: [] }
+        },
+    })
+    handlers.snapshot([
+        { id: 'audio', status: 'error', audioCheckpoint: { size: 123 } },
+        { id: 'network', status: 'error' },
+    ])
+    await store.retryTasks(['audio', 'network'], 'flac')
+    assert.deepEqual(retries, [
+        ['audio', undefined],
+        ['network', 'flac'],
+    ])
+    const result = await store.resumeTasks(
+        Array.from({ length: 125 }, (_, i) => String(i)),
+    )
+    assert.deepEqual(sizes, [50, 50, 25])
+    assert.equal(result.succeeded, 125)
     cleanup()
 })

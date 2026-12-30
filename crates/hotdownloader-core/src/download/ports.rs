@@ -22,7 +22,11 @@ pub trait CompletionNotifier: Send + Sync {
 pub trait DownloadProgressSink: Send + Sync {
     fn paused(&self, _task_id: &str, _reason: &str) {}
     fn progress(&self, task_id: &str, downloaded: u64, total: u64, speed: u64);
-    fn file_complete(&self, task_id: &str) -> Result<(), String>;
+    fn file_complete(
+        &self,
+        task_id: &str,
+        checkpoint: Option<&crate::task::contract::AudioCheckpoint>,
+    ) -> Result<(), String>;
     fn completed(
         &self,
         task_id: &str,
@@ -74,6 +78,18 @@ pub struct PostprocessRequest<'a> {
 }
 
 pub trait DownloadPostprocessor: Send + Sync {
+    /// 只读检查，不能通过下载文件的打开接口探测，后者可能创建或截断文件。
+    fn inspect_audio(
+        &self,
+        path: &str,
+        folder: Option<&str>,
+    ) -> Result<crate::task::contract::AudioCheckpoint, String> {
+        if folder.is_some() {
+            return Err("当前运行环境不支持 SAF".into());
+        }
+        crate::task::contract::AudioCheckpoint::local(path)
+    }
+
     fn process<'a>(
         &'a self,
         request: PostprocessRequest<'a>,

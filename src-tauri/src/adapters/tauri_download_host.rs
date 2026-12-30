@@ -127,8 +127,12 @@ impl DownloadProgressSink for TauriDownloadProgressSink {
         progress::emit_progress(&self.app, task_id, downloaded, total, speed);
     }
 
-    fn file_complete(&self, task_id: &str) -> Result<(), String> {
-        progress::emit_file_complete(&self.app, task_id)
+    fn file_complete(
+        &self,
+        task_id: &str,
+        checkpoint: Option<&hotdownloader_core::task::contract::AudioCheckpoint>,
+    ) -> Result<(), String> {
+        progress::emit_file_complete(&self.app, task_id, checkpoint)
     }
 
     fn completed(

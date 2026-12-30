@@ -66,8 +66,14 @@ pub fn emit_link_expired(app_handle: &AppHandle, task_id: &str, current_offset: 
 }
 
 /// 文件传输完成后先在 Rust 侧进入 processing，元数据处理完成才进入 completed。
-pub fn emit_file_complete(app_handle: &AppHandle, task_id: &str) -> Result<(), String> {
-    app_handle.state::<TaskState>().file_complete(task_id)?;
+pub fn emit_file_complete(
+    app_handle: &AppHandle,
+    task_id: &str,
+    checkpoint: Option<&hotdownloader_core::task::contract::AudioCheckpoint>,
+) -> Result<(), String> {
+    app_handle
+        .state::<TaskState>()
+        .file_complete(task_id, checkpoint)?;
     let payload = events::DownloadFileCompletePayload {
         task_id: task_id.to_string(),
     };

@@ -195,21 +195,32 @@ export const useTaskStore = defineStore('tasks', () => {
         await taskTransport.resume(taskId)
     }
 
-    /** 按顺序请求恢复中断任务；是否可恢复由 Rust 根据任务状态决定。 */
+    /** 分批恢复，以便中途停止，每批由 Rust 一次保存。 */
     async function resumeTasks(
         taskIds: string[],
     ): Promise<{ total: number; succeeded: number; failed: number }> {
         let succeeded = 0
         let failed = 0
-        await submission.run(taskIds, async (id) => {
-            try {
-                await resumeTask(id)
-                succeeded++
-            } catch (error) {
-                console.error('恢复任务失败:', id, error)
-                failed++
-            }
-        })
+        const batches: string[][] = []
+        for (let i = 0; i < taskIds.length; i += 50)
+            batches.push(taskIds.slice(i, i + 50))
+        await submission.run(
+            batches,
+            async (ids) => {
+                try {
+                    const result = await taskTransport.controlTasks({
+                        action: 'resume',
+                        taskIds: ids,
+                    })
+                    succeeded += result.succeeded
+                    failed += result.failed
+                } catch (error) {
+                    console.error('恢复任务失败:', error)
+                    failed += ids.length
+                }
+            },
+            (ids) => ids.length,
+        )
         return { total: taskIds.length, succeeded, failed }
     }
 
@@ -227,7 +238,12 @@ export const useTaskStore = defineStore('tasks', () => {
         let failed = 0
         await submission.run(taskIds, async (id) => {
             try {
-                if (await retryTask(id, quality)) {
+                if (
+                    await retryTask(
+                        id,
+                        getTask(id)?.audioCheckpoint ? undefined : quality,
+                    )
+                ) {
                     succeeded++
                 } else {
                     failed++

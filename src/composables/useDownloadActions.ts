@@ -270,16 +270,19 @@ export function useDownloadActions() {
     async function retryTask(taskId: string): Promise<void> {
         try {
             const task = taskStore.getTask(taskId)
-            if (!task?.availableQualities?.length)
-                throw new Error('任务缺少音质信息，请重新添加下载')
-            let quality: string
-            try {
-                quality = await askQuality(
-                    task.availableQualities,
-                    '选择重试音质',
-                )
-            } catch {
-                return
+            if (!task) throw new Error('任务不存在')
+            let quality: string | undefined
+            if (!task.audioCheckpoint) {
+                if (!task.availableQualities?.length)
+                    throw new Error('任务缺少音质信息，请重新添加下载')
+                try {
+                    quality = await askQuality(
+                        task.availableQualities,
+                        '选择重试音质',
+                    )
+                } catch {
+                    return
+                }
             }
             await settingsStore.flushSettings()
             // 错误重试由 Rust 决定计数、续传和降级；中断任务使用独立的 resume 命令。
@@ -299,18 +302,25 @@ export function useDownloadActions() {
 
     async function retryTasksWithQuality(taskIds: string[]) {
         const union = new Map<string, QualityItem>()
-        for (const task of taskStore.tasks.filter((task) =>
-            taskIds.includes(task.id),
-        )) {
-            for (const quality of task.availableQualities ?? [])
+        let needsQuality = false
+        for (const id of taskIds) {
+            const task = taskStore.getTask(id)
+            if (task?.audioCheckpoint) continue
+            needsQuality = true
+            for (const quality of task?.availableQualities ?? [])
                 union.set(quality.quality, quality)
         }
-        if (!union.size) throw new Error('任务缺少音质信息，请重新添加下载')
-        let quality: string
-        try {
-            quality = await askQuality([...union.values()], '选择批量重试音质')
-        } catch {
-            return
+        let quality: string | undefined
+        if (needsQuality) {
+            if (!union.size) throw new Error('任务缺少音质信息，请重新添加下载')
+            try {
+                quality = await askQuality(
+                    [...union.values()],
+                    '选择批量重试音质',
+                )
+            } catch {
+                return
+            }
         }
         await settingsStore.flushSettings()
         return taskStore.retryTasks(taskIds, quality)

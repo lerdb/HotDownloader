@@ -180,6 +180,11 @@ impl DownloadPostprocessor for LocalDownloadPostprocessor {
         Box::pin(async move {
             let _ = progress_sink;
             let assets = prepare_assets(request.context, request.config).await?;
+            if let Some(expected) = &request.context.audio_checkpoint {
+                if self.inspect_audio(request.audio_path, None).as_ref().ok() != Some(expected) {
+                    return Err("资源获取期间音频文件已变更，已停止写入".into());
+                }
+            }
             write_local_assets(&request, &assets)
         })
     }
@@ -191,10 +196,6 @@ pub(crate) fn write_local_assets(
 ) -> Result<Vec<String>, String> {
     let mut paths = Vec::new();
     // 获取完整资源后再写入；任何启用的产物写入失败均返回给 worker。
-    if request.config.write_metadata {
-        write_audio_metadata(Path::new(request.audio_path), request.context, assets)?;
-    }
-
     if request.config.download_cover {
         if let Some(bytes) = assets.cover_bytes.as_deref() {
             paths.push(write_local_cover(request.audio_path, bytes).ok_or("保存封面文件失败")?);
@@ -205,6 +206,10 @@ pub(crate) fn write_local_assets(
 
     if let Some(lyrics) = assets.sidecar_lyrics.as_deref() {
         paths.push(write_local_lrc(request.audio_path, lyrics).ok_or("保存歌词文件失败")?);
+    }
+    // 附属文件失败时保留传输完成时的原音频，以便安全复用。
+    if request.config.write_metadata {
+        write_audio_metadata(Path::new(request.audio_path), request.context, assets)?;
     }
     trim_known_flac_footer(request.audio_path, || {
         std::fs::OpenOptions::new()
@@ -238,7 +243,11 @@ mod tests {
         fn progress(&self, _: &str, _: u64, _: u64, _: u64) {
             panic!("unexpected progress");
         }
-        fn file_complete(&self, _: &str) -> Result<(), String> {
+        fn file_complete(
+            &self,
+            _: &str,
+            _checkpoint: Option<&crate::task::contract::AudioCheckpoint>,
+        ) -> Result<(), String> {
             panic!("unexpected file completion");
         }
         fn completed(&self, _: &str, _: &str, _: Option<String>) -> Result<(), String> {
@@ -346,6 +355,7 @@ mod tests {
                 url: String::new(),
                 save_path: audio.to_string_lossy().into(),
                 quality: "320kmp3".into(),
+                audio_checkpoint: None,
                 quality_filename: "fixture.mp3".into(),
                 key: String::new(),
                 file_size: 0,
@@ -456,6 +466,7 @@ mod tests {
             url: String::new(),
             save_path: audio.to_string_lossy().into(),
             quality: "320kmp3".into(),
+            audio_checkpoint: None,
             quality_filename: "source.mp3".into(),
             key: String::new(),
             file_size: 0,
@@ -580,6 +591,7 @@ mod tests {
             key: String::new(),
             file_size: 14,
             downloaded_offset: 0,
+            audio_checkpoint: None,
             quality_filename: String::new(),
             final_path: Arc::new(Mutex::new(None)),
             song_info: SongInfo {
@@ -683,6 +695,7 @@ mod tests {
                 key: String::new(),
                 file_size: bytes.len() as u64,
                 downloaded_offset: 0,
+                audio_checkpoint: None,
                 quality_filename: String::new(),
                 final_path: Arc::new(Mutex::new(None)),
                 song_info: SongInfo {

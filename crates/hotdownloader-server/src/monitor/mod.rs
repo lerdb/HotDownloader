@@ -194,49 +194,17 @@ impl Entry {
 }
 
 fn failure_state(message: &str) -> State {
-    let text = message.to_lowercase();
-    if [
-        "凭据缺失",
-        "凭据失效",
-        "凭据无效",
-        "登录凭证",
-        "未登录",
-        "请先登录",
-        "登录过期",
-        "重新登录",
-        "认证失败",
-    ]
-    .iter()
-    .any(|part| text.contains(part))
-    {
-        return State::CredentialInvalid;
-    }
-    if [
-        "超时",
-        "网络",
-        "timeout",
-        "timed out",
-        "network",
-        "连接",
-        "dns",
-        "error sending request",
-        "请求失败",
-        "限流",
-        "频繁",
-        "链接过期",
-        "http 408",
-        "http 429",
-        "http 500",
-        "http 502",
-        "http 503",
-        "http 504",
-    ]
-    .iter()
-    .any(|part| text.contains(part))
-    {
-        State::NetworkFailed
-    } else {
-        State::DownloadFailed
+    failure_kind(hotdownloader_core::task::contract::TaskErrorKind::classify(
+        message,
+    ))
+}
+
+fn failure_kind(kind: hotdownloader_core::task::contract::TaskErrorKind) -> State {
+    use hotdownloader_core::task::contract::TaskErrorKind as Kind;
+    match kind {
+        Kind::Credentials => State::CredentialInvalid,
+        Kind::Network | Kind::LinkExpired | Kind::RateLimited => State::NetworkFailed,
+        _ => State::DownloadFailed,
     }
 }
 
@@ -642,7 +610,10 @@ impl MonitorService {
                         ) =>
                     {
                         let message = task.error_msg.clone().unwrap_or_else(|| "下载失败".into());
-                        let state = failure_state(&message);
+                        let state = task
+                            .error_kind
+                            .map(failure_kind)
+                            .unwrap_or_else(|| failure_state(&message));
                         e.fail(state, message);
                         if task.error_msg.as_deref().is_some_and(|message| {
                             message.starts_with(

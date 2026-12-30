@@ -8,6 +8,7 @@ use hotdownloader_core::download::ports::{
 use hotdownloader_core::download::postprocess::{
     cover_file_name, lrc_file_name, prepare_assets, trim_known_flac_footer,
 };
+use hotdownloader_core::task::contract::AudioCheckpoint;
 use tauri::AppHandle;
 use tauri_plugin_android_fs::{AndroidFsExt, FileAccessMode, FsUri};
 
@@ -25,6 +26,24 @@ impl TauriDownloadPostprocessor {
 }
 
 impl DownloadPostprocessor for TauriDownloadPostprocessor {
+    fn inspect_audio(&self, path: &str, folder: Option<&str>) -> Result<AudioCheckpoint, String> {
+        let Some(folder) = folder else {
+            return AudioCheckpoint::local(path);
+        };
+        let api = self.app.android_fs();
+        let parent = FsUri::from_json_str(folder).map_err(|e| e.to_string())?;
+        let uri = api
+            .resolve_file_uri(&parent, std::path::Path::new(path))
+            .map_err(|e| e.to_string())?;
+        let file = api
+            .open_file(&uri, FileAccessMode::Read)
+            .map_err(|e| e.to_string())?;
+        AudioCheckpoint::from_metadata(
+            file.metadata().map_err(|e| e.to_string())?,
+            Some(uri.uri.clone()),
+        )
+    }
+
     fn process<'a>(
         &'a self,
         request: PostprocessRequest<'a>,
@@ -41,16 +60,14 @@ impl DownloadPostprocessor for TauriDownloadPostprocessor {
             let assets = prepare_assets(context, config).await?;
             let mut paths = Vec::new();
 
-            if config.write_metadata {
-                if request.is_saf {
-                    // SAF 需要应用持有的目录权限；标签内容及编码规则仍由核心写入。
-                    write_saf_metadata(
-                        &self.app,
-                        context,
-                        request.audio_path,
-                        request.saf_file_uri,
-                        &assets,
-                    )?;
+            if let Some(expected) = &context.audio_checkpoint {
+                if self
+                    .inspect_audio(request.audio_path, request.saf_folder_uri)
+                    .as_ref()
+                    .ok()
+                    != Some(expected)
+                {
+                    return Err("资源获取期间 SAF 音频文件已变更，已停止写入".into());
                 }
             }
 
@@ -84,6 +101,15 @@ impl DownloadPostprocessor for TauriDownloadPostprocessor {
                     )
                     .ok_or("保存 SAF 歌词失败")?,
                 );
+            }
+            if config.write_metadata {
+                write_saf_metadata(
+                    &self.app,
+                    context,
+                    request.audio_path,
+                    request.saf_file_uri,
+                    &assets,
+                )?;
             }
             trim_known_flac_footer(request.audio_path, || {
                 let uri = request

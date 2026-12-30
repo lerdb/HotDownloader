@@ -30,7 +30,7 @@ import { NDataTable, NTag, NProgress, NSpace, NEllipsis } from 'naive-ui'
 import type { DataTableColumn, DataTableRowKey, TagProps } from 'naive-ui'
 import type { TaskRecord } from '../../types'
 import { formatSpeed } from '../../utils/format'
-import { renderActions } from './TaskRowActions'
+import { renderActions, taskErrorText } from './TaskRowActions'
 import type { TaskAction, TaskActionExtra } from './TaskRowActions'
 import MobileTaskList from './MobileTaskList.vue'
 import { useNarrowLayout } from '../../composables/useNarrowLayout'
@@ -95,7 +95,7 @@ function renderProgress(row: TaskRecord) {
 
     // 错误状态显示错误信息
     if (row.status === 'error') {
-        return row.errorMsg || ''
+        return taskErrorText(row)
     }
 
     // 等待中

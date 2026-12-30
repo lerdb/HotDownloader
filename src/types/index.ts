@@ -252,6 +252,22 @@ export interface TaskRecord {
     quality: Quality // 实际选择的品质标签
     status: TaskStatus
     errorMsg?: string
+    errorKind?:
+        | 'credentials'
+        | 'linkExpired'
+        | 'network'
+        | 'rateLimited'
+        | 'quality'
+        | 'storage'
+        | 'postprocess'
+        | 'audioChanged'
+        | 'other'
+    /** 由 Rust 保存并核对，前端仅据其存在决定是否显示收尾重试。 */
+    audioCheckpoint?: {
+        size: number
+        modified: { secs_since_epoch: number; nanos_since_epoch: number }
+        safUri?: string
+    }
     filePath?: string
     fileSize: number
     downloaded: number

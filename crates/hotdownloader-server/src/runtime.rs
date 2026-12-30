@@ -266,8 +266,12 @@ impl DownloadProgressSink for ServerProgress {
         self.tasks.progress(task_id, downloaded, total, speed);
     }
 
-    fn file_complete(&self, task_id: &str) -> Result<(), String> {
-        self.tasks.file_complete(task_id)
+    fn file_complete(
+        &self,
+        task_id: &str,
+        checkpoint: Option<&hotdownloader_core::task::contract::AudioCheckpoint>,
+    ) -> Result<(), String> {
+        self.tasks.file_complete(task_id, checkpoint)
     }
 
     fn completed(

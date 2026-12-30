@@ -13,7 +13,7 @@ import {
     type TagProps,
 } from 'naive-ui'
 import type { TaskRecord } from '../../types'
-import { renderActions } from './TaskRowActions'
+import { renderActions, taskErrorText } from './TaskRowActions'
 import type { TaskAction, TaskActionExtra } from './TaskRowActions'
 
 export default defineComponent({
@@ -165,7 +165,7 @@ export default defineComponent({
                           },
                           task.status === 'interrupted'
                               ? '上次运行中断，等待恢复'
-                              : task.errorMsg || '下载失败',
+                              : taskErrorText(task),
                       )
                     : h('div', { class: 'task-card-progress' }, [
                           h(NProgress, {

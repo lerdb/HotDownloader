@@ -71,7 +71,7 @@ pub async fn download_task(
     log::info!("任务 {} 开始下载，文件路径: {}", ctx.task_id, download_dir);
 
     // 2. 创建目录并验证（仅普通模式需要）
-    if !is_saf {
+    if ctx.audio_checkpoint.is_none() && !is_saf {
         if let Err(error) = file_opener.prepare_parent(&download_dir) {
             log::error!("创建下载目录失败: {}", error);
             progress_sink.error(
@@ -103,8 +103,26 @@ pub async fn download_task(
     let mut completed_ok = false; // 标记下载是否真正完成
     let mut attempted = std::collections::HashSet::from([ctx.quality.clone()]);
 
-    // 下载循环
-    'download: loop {
+    // 有完整音频的重试直接进入收尾，不取链、不打开写入器，也不发 Range 请求。
+    if let Some(expected) = &ctx.audio_checkpoint {
+        let inspected = postprocessor.inspect_audio(&download_dir, saf_folder_uri.as_deref());
+        if inspected.as_ref().ok() != Some(expected) {
+            let reason = inspected
+                .err()
+                .unwrap_or_else(|| "文件大小、修改时间或位置已变化".into());
+            progress_sink.error(
+                &ctx.task_id,
+                &format!("无法复用音频：{reason}。请恢复原文件或重新添加任务"),
+            );
+            return false;
+        }
+        saf_file_uri = expected.saf_uri.clone();
+        *controller.final_path.lock().await =
+            Some(saf_file_uri.clone().unwrap_or_else(|| download_dir.clone()));
+        completed_ok = true;
+    }
+
+    'download: while !completed_ok {
         // 检查取消
         if controller.cancel_token.is_cancelled() {
             break 'download;
@@ -380,8 +398,21 @@ pub async fn download_task(
 
     // 下载成功后，根据设置决定是否写入 metadata（歌词/封面）
     if completed_ok {
-        // 文件传输结束，先通知 Rust 任务状态进入 processing，再执行收尾处理。
-        if let Err(error) = save_transition(|| progress_sink.file_complete(&ctx.task_id)).await {
+        if controller.cancel_token.is_cancelled() {
+            return false;
+        }
+        if ctx.audio_checkpoint.is_none() {
+            // 采用文件关闭后的实际长度和时间，取链返回的预估大小可能不准确。
+            ctx.audio_checkpoint = postprocessor
+                .inspect_audio(&download_dir, saf_folder_uri.as_deref())
+                .ok()
+                .filter(|stamp| stamp.size == downloaded && stamp.saf_uri == saf_file_uri);
+        }
+        if let Err(error) = save_transition(|| {
+            progress_sink.file_complete(&ctx.task_id, ctx.audio_checkpoint.as_ref())
+        })
+        .await
+        {
             progress_sink.error(
                 &ctx.task_id,
                 &format!("音频已保存，无法记录处理状态：{error}"),
@@ -505,7 +536,11 @@ mod tests {
 
     impl DownloadProgressSink for RecordingSink {
         fn progress(&self, _task_id: &str, _downloaded: u64, _total: u64, _speed: u64) {}
-        fn file_complete(&self, _task_id: &str) -> Result<(), String> {
+        fn file_complete(
+            &self,
+            _task_id: &str,
+            _checkpoint: Option<&crate::task::contract::AudioCheckpoint>,
+        ) -> Result<(), String> {
             self.file_completions.fetch_add(1, Ordering::Relaxed);
             Ok(())
         }
@@ -549,6 +584,7 @@ mod tests {
                 quality: "320kmp3".into(),
                 cover_url: String::new(),
             },
+            audio_checkpoint: None,
             quality_filename: "song.mp3".into(),
             final_path: Arc::new(Mutex::new(None)),
         };
@@ -713,6 +749,7 @@ mod tests {
                 quality: "320kmp3".into(),
                 cover_url: String::new(),
             },
+            audio_checkpoint: None,
             quality_filename: "synthetic.mp3".into(),
             final_path: Arc::new(Mutex::new(None)),
         };

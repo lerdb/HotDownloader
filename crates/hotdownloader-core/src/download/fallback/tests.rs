@@ -9,8 +9,8 @@ use crate::{
         engine::{DownloadEngine, DownloadTaskRunner, TaskController},
         link::DownloadLinkProvider,
         ports::{
-            DownloadProgressSink, DownloadWorkerPorts, NoopCompletionNotifier,
-            NoopDownloadPostprocessor,
+            DownloadPostprocessor, DownloadProgressSink, DownloadWorkerPorts,
+            NoopCompletionNotifier, NoopDownloadPostprocessor, PostprocessRequest,
         },
         worker::download_task,
     },
@@ -84,8 +84,12 @@ impl DownloadProgressSink for Sink<'_> {
     fn progress(&self, id: &str, downloaded: u64, total: u64, speed: u64) {
         self.0.progress(id, downloaded, total, speed);
     }
-    fn file_complete(&self, id: &str) -> Result<(), String> {
-        self.0.file_complete(id)
+    fn file_complete(
+        &self,
+        id: &str,
+        checkpoint: Option<&crate::task::contract::AudioCheckpoint>,
+    ) -> Result<(), String> {
+        self.0.file_complete(id, checkpoint)
     }
     fn completed(&self, id: &str, path: &str, _: Option<String>) -> Result<(), String> {
         self.0.completed(id, path)
@@ -205,6 +209,7 @@ impl Fixture {
                 quality: task.quality,
                 cover_url: String::new(),
             },
+            audio_checkpoint: None,
             quality_filename: task.filename,
             final_path: final_path.clone(),
         };
@@ -231,6 +236,10 @@ impl Fixture {
         }
     }
     async fn run(&self, links: &Links) -> bool {
+        self.run_with(links, &NoopDownloadPostprocessor).await
+    }
+
+    async fn run_with(&self, links: &Links, postprocessor: &dyn DownloadPostprocessor) -> bool {
         let fallback = TaskQualityFallback::new(&self.state, &self.env);
         download_task(
             self.context.clone(),
@@ -242,7 +251,7 @@ impl Fixture {
                 progress_sink: &Sink(&self.state),
                 file_opener: &LocalDownloadFileOpener,
                 file_deleter: &LocalFileDeleter,
-                postprocessor: &NoopDownloadPostprocessor,
+                postprocessor,
             },
         )
         .await
@@ -278,6 +287,71 @@ async fn local_audio() -> (String, tokio::task::JoinHandle<()>) {
             .unwrap();
     });
     (url, handle)
+}
+
+#[tokio::test]
+async fn postprocess_retry_survives_restart_without_fetching_audio_again() {
+    use crate::task::contract::TaskErrorKind;
+    struct MissingCover;
+    impl DownloadPostprocessor for MissingCover {
+        fn process<'a>(
+            &'a self,
+            _: PostprocessRequest<'a>,
+            _: &'a dyn DownloadProgressSink,
+        ) -> BoxFuture<'a, Result<Vec<String>, String>> {
+            Box::pin(async { Err("获取封面失败：HTTP 503".into()) })
+        }
+    }
+
+    let mut f = Fixture::new(json!({})).await;
+    let (url, server) = local_audio().await;
+    let links = Links {
+        success_file: f.context.quality_filename.clone(),
+        url,
+        ..Links::rejected()
+    };
+    assert!(!f.run_with(&links, &MissingCover).await);
+    server.await.unwrap();
+    f.state = TaskState::load(
+        Arc::new(JsonTaskRepository::new(f.env.directory.join("tasks.json"))),
+        f.events.clone(),
+    )
+    .unwrap();
+    let failed = f.task();
+    assert_eq!(failed.error_kind, Some(TaskErrorKind::Postprocess));
+    assert_eq!(failed.audio_checkpoint.as_ref().unwrap().size, 4);
+    assert!(TaskService::new(&f.state, &f.engine, &f.env)
+        .retry_task(failed.id.clone())
+        .await
+        .unwrap());
+    let queued = f.task();
+    assert_eq!(queued.retry_count, failed.retry_count);
+    assert_eq!(queued.quality, failed.quality);
+    assert_eq!(queued.error_kind, None);
+    f.context.audio_checkpoint = queued.audio_checkpoint;
+    let offline = Links::rejected();
+    assert!(f.run(&offline).await);
+    assert!(offline.calls.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read(&f.context.save_path).unwrap(), b"TEST");
+    assert!(f.task().audio_checkpoint.is_none());
+    assert_eq!(f.task().status, TaskStatus::Completed);
+}
+
+#[tokio::test]
+async fn changed_or_missing_audio_is_never_opened_for_download_on_postprocess_retry() {
+    use crate::task::contract::{AudioCheckpoint, TaskErrorKind};
+    let mut f = Fixture::new(json!({})).await;
+    std::fs::write(&f.context.save_path, b"TEST").unwrap();
+    f.context.audio_checkpoint = Some(AudioCheckpoint::local(&f.context.save_path).unwrap());
+    let links = Links::rejected();
+    std::fs::write(&f.context.save_path, b"replacement").unwrap();
+    assert!(!f.run(&links).await);
+    assert_eq!(f.task().error_kind, Some(TaskErrorKind::AudioChanged));
+    assert_eq!(std::fs::read(&f.context.save_path).unwrap(), b"replacement");
+    std::fs::remove_file(&f.context.save_path).unwrap();
+    assert!(!f.run(&links).await);
+    assert!(!Path::new(&f.context.save_path).exists());
+    assert!(links.calls.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

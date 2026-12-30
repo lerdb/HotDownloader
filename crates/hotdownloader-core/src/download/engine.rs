@@ -706,6 +706,7 @@ mod tests {
             url: String::new(),
             save_path: "/tmp/song.mp3".into(),
             quality: "320kmp3".into(),
+            audio_checkpoint: None,
             quality_filename: "song.mp3".into(),
             key: String::new(),
             file_size: 100,

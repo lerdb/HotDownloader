@@ -53,6 +53,11 @@ pub struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_msg: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<TaskErrorKind>,
+    /// 仅在音频完整落盘、收尾尚未成功时保留。旧记录缺少该字段时走原续传流程。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_checkpoint: Option<AudioCheckpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_path: Option<String>,
     pub file_size: u64,
     pub downloaded: u64,
@@ -68,6 +73,129 @@ pub struct TaskRecord {
     pub save_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_warning: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioCheckpoint {
+    pub size: u64,
+    pub modified: std::time::SystemTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saf_uri: Option<String>,
+}
+
+impl AudioCheckpoint {
+    pub fn from_metadata(
+        metadata: std::fs::Metadata,
+        saf_uri: Option<String>,
+    ) -> Result<Self, String> {
+        if !metadata.is_file() || metadata.len() == 0 {
+            return Err("音频为空或不是普通文件".into());
+        }
+        let modified = metadata.modified().map_err(|e| e.to_string())?;
+        if modified < std::time::UNIX_EPOCH {
+            return Err("音频修改时间无效".into());
+        }
+        Ok(Self {
+            size: metadata.len(),
+            modified,
+            saf_uri,
+        })
+    }
+
+    pub fn local(path: &str) -> Result<Self, String> {
+        Self::from_metadata(
+            std::fs::symlink_metadata(path).map_err(|e| e.to_string())?,
+            None,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskErrorKind {
+    Credentials,
+    LinkExpired,
+    Network,
+    RateLimited,
+    Quality,
+    Storage,
+    Postprocess,
+    AudioChanged,
+    #[serde(other)]
+    Other,
+}
+
+impl TaskErrorKind {
+    /// 平台和旧任务仍可返回文本，统一在核心转换，保留原始原因供页面展示。
+    pub fn classify(message: &str) -> Self {
+        let text = message.to_lowercase();
+        let has = |patterns: &[&str]| patterns.iter().any(|part| text.contains(part));
+        if message.starts_with(crate::download::postprocess::POSTPROCESS_FAILED) {
+            Self::Postprocess
+        } else if message.starts_with("无法复用音频") {
+            Self::AudioChanged
+        } else if message.starts_with(crate::download::fallback::QUALITY_EXHAUSTED)
+            || has(&["所选音质不可用", "已无后续可用品质", "缺少音质信息"])
+        {
+            Self::Quality
+        } else if has(&[
+            "凭据缺失",
+            "凭据失效",
+            "凭据无效",
+            "凭据过期",
+            "登录凭证失效",
+            "登录凭证过期",
+            "登录凭证无效",
+            "缺少登录凭证",
+            "未登录",
+            "请先登录",
+            "登录过期",
+            "重新登录",
+            "认证失败",
+            "登录失效",
+        ]) {
+            Self::Credentials
+        } else if has(&["链接过期"]) {
+            Self::LinkExpired
+        } else if has(&["限流", "频繁", "验证码", "http 429", "rate limit"]) {
+            Self::RateLimited
+        } else if has(&[
+            "写入",
+            "无法记录",
+            "磁盘",
+            "存储",
+            "文件",
+            "目录",
+            "路径",
+            "权限",
+            "saf ",
+        ]) {
+            Self::Storage
+        } else if has(&[
+            "超时",
+            "网络",
+            "timeout",
+            "timed out",
+            "network",
+            "连接",
+            "dns",
+            "error sending request",
+            "请求失败",
+            "读取流错误",
+            "下载流提前结束",
+            "读取响应失败",
+            "http 408",
+            "http 500",
+            "http 502",
+            "http 503",
+            "http 504",
+        ]) {
+            Self::Network
+        } else {
+            Self::Other
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

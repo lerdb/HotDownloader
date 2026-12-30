@@ -301,7 +301,11 @@ mod tests {
 
     impl DownloadProgressSink for RecordingProgressSink {
         fn progress(&self, _task_id: &str, _downloaded: u64, _total: u64, _speed: u64) {}
-        fn file_complete(&self, _task_id: &str) -> Result<(), String> {
+        fn file_complete(
+            &self,
+            _task_id: &str,
+            _checkpoint: Option<&crate::task::contract::AudioCheckpoint>,
+        ) -> Result<(), String> {
             Ok(())
         }
         fn completed(

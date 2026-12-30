@@ -1430,7 +1430,7 @@ async fn lyric_postprocess_retry_updates_ledger_and_prevents_duplicate_downloads
     let service = TaskService::new(&rt.tasks, &rt.engine, rt.environment.as_ref());
     assert!(service.retry_task(task.id.clone()).await.unwrap());
     assert_eq!(rt.tasks.get(&task.id).unwrap().save_path, task.save_path);
-    rt.tasks.file_complete(&task.id).unwrap();
+    rt.tasks.file_complete(&task.id, None).unwrap();
     rt.tasks
         .completed(&task.id, path.to_str().unwrap())
         .unwrap();
