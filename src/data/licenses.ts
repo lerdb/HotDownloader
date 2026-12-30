@@ -20,6 +20,11 @@ export const rustComponents: ComponentInfo[] = [
         "license": "0BSD OR MIT OR Apache-2.0"
     },
     {
+        "name": "adler32furious",
+        "version": "0.1.2",
+        "license": "MIT OR Apache-2.0"
+    },
+    {
         "name": "aes",
         "version": "0.8.4",
         "license": "MIT OR Apache-2.0"
@@ -71,7 +76,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "async-compression",
-        "version": "0.4.54",
+        "version": "0.4.56",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -81,7 +86,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "async-io",
-        "version": "2.6.0",
+        "version": "2.7.0",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -111,7 +116,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "async-trait",
-        "version": "0.1.92",
+        "version": "0.1.95",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -136,7 +141,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "autocfg",
-        "version": "1.5.1",
+        "version": "1.5.2",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -176,7 +181,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "bitflags",
-        "version": "2.13.2",
+        "version": "2.13.3",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -186,7 +191,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "block-buffer",
-        "version": "0.12.2",
+        "version": "0.12.3",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -201,7 +206,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "brotli",
-        "version": "9.1.5",
+        "version": "9.1.6",
         "license": "BSD-3-Clause AND MIT"
     },
     {
@@ -210,19 +215,9 @@ export const rustComponents: ComponentInfo[] = [
         "license": "BSD-3-Clause OR MIT"
     },
     {
-        "name": "bs58",
-        "version": "0.5.1",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
         "name": "bumpalo",
         "version": "3.20.4",
         "license": "MIT OR Apache-2.0"
-    },
-    {
-        "name": "bytemuck",
-        "version": "1.25.2",
-        "license": "Zlib OR Apache-2.0 OR MIT"
     },
     {
         "name": "byteorder",
@@ -261,12 +256,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "cargo-platform",
-        "version": "0.3.3",
+        "version": "0.3.5",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "cc",
-        "version": "1.14.0",
+        "version": "1.16.0",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -300,11 +295,6 @@ export const rustComponents: ComponentInfo[] = [
         "license": "MIT OR Apache-2.0"
     },
     {
-        "name": "chrono",
-        "version": "0.4.46",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
         "name": "cipher",
         "version": "0.4.4",
         "license": "MIT OR Apache-2.0"
@@ -321,7 +311,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "compression-codecs",
-        "version": "0.4.49",
+        "version": "0.4.51",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -416,7 +406,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "ctor",
-        "version": "1.0.14",
+        "version": "1.0.15",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -436,7 +426,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "data-encoding",
-        "version": "2.11.1",
+        "version": "2.12.0",
         "license": "MIT"
     },
     {
@@ -506,7 +496,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "dom_query",
-        "version": "0.30.0",
+        "version": "0.30.1",
         "license": "MIT"
     },
     {
@@ -581,7 +571,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "erased-serde",
-        "version": "0.4.11",
+        "version": "0.4.12",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -616,7 +606,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "field-offset",
-        "version": "0.3.6",
+        "version": "0.3.8",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -631,7 +621,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "flate2",
-        "version": "1.1.11",
+        "version": "1.2.0",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -886,23 +876,13 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "hyper-rustls",
-        "version": "0.27.10",
+        "version": "0.27.11",
         "license": "Apache-2.0 OR ISC OR MIT"
     },
     {
         "name": "hyper-util",
-        "version": "0.1.22",
+        "version": "0.1.23",
         "license": "MIT"
-    },
-    {
-        "name": "iana-time-zone",
-        "version": "0.1.65",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
-        "name": "iana-time-zone-haiku",
-        "version": "0.1.2",
-        "license": "MIT OR Apache-2.0"
     },
     {
         "name": "ico",
@@ -1015,58 +995,18 @@ export const rustComponents: ComponentInfo[] = [
         "license": "MIT"
     },
     {
-        "name": "jiff",
-        "version": "0.2.46",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff",
-        "version": "1.1.1",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-core",
-        "version": "0.1.8",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-core",
-        "version": "1.1.1",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-static",
-        "version": "0.2.46",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-static",
-        "version": "1.1.1",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-tzdb",
-        "version": "0.1.10",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-tzdb",
-        "version": "1.0.0",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-tzdb-platform",
-        "version": "0.1.3",
-        "license": "Unlicense OR MIT"
-    },
-    {
-        "name": "jiff-tzdb-platform",
-        "version": "1.0.0",
-        "license": "Unlicense OR MIT"
+        "name": "jni",
+        "version": "0.21.1",
+        "license": "MIT OR Apache-2.0"
     },
     {
         "name": "jni",
-        "version": "0.21.1",
+        "version": "0.22.5",
+        "license": "MIT OR Apache-2.0"
+    },
+    {
+        "name": "jni-macros",
+        "version": "0.22.5",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1086,12 +1026,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "jobserver",
-        "version": "0.1.35",
+        "version": "0.1.36",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "js-sys",
-        "version": "0.3.107",
+        "version": "0.3.108",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1126,7 +1066,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "libc",
-        "version": "0.2.191",
+        "version": "0.2.192",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1146,7 +1086,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "link-section",
-        "version": "0.19.4",
+        "version": "0.19.5",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -1231,7 +1171,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "muda",
-        "version": "0.22.2",
+        "version": "0.22.3",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -1266,17 +1206,17 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "notify-rust",
-        "version": "4.19.0",
+        "version": "4.19.1",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "num_enum",
-        "version": "0.7.6",
+        "version": "0.7.7",
         "license": "BSD-3-Clause OR MIT OR Apache-2.0"
     },
     {
         "name": "num_enum_derive",
-        "version": "0.7.6",
+        "version": "0.7.7",
         "license": "BSD-3-Clause OR MIT OR Apache-2.0"
     },
     {
@@ -1421,7 +1361,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "ordered-stream",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1506,7 +1446,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "plist",
-        "version": "1.10.5",
+        "version": "1.11.1",
         "license": "MIT"
     },
     {
@@ -1517,16 +1457,6 @@ export const rustComponents: ComponentInfo[] = [
     {
         "name": "polling",
         "version": "3.12.0",
-        "license": "Apache-2.0 OR MIT"
-    },
-    {
-        "name": "portable-atomic",
-        "version": "1.15.0",
-        "license": "Apache-2.0 OR MIT"
-    },
-    {
-        "name": "portable-atomic-util",
-        "version": "0.2.8",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -1556,7 +1486,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "proc-macro2",
-        "version": "1.0.107",
+        "version": "1.0.113",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1566,7 +1496,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "quick-xml",
-        "version": "0.42.0",
+        "version": "0.43.0",
         "license": "MIT"
     },
     {
@@ -1645,16 +1575,6 @@ export const rustComponents: ComponentInfo[] = [
         "license": "MIT"
     },
     {
-        "name": "ref-cast",
-        "version": "1.0.27",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
-        "name": "ref-cast-impl",
-        "version": "1.0.27",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
         "name": "regex",
         "version": "1.13.2",
         "license": "MIT OR Apache-2.0"
@@ -1671,12 +1591,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "reqwest",
-        "version": "0.12.28",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
-        "name": "reqwest",
-        "version": "0.13.5",
+        "version": "0.13.6",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1701,12 +1616,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "rustc-hash",
-        "version": "2.1.4",
+        "version": "2.1.5",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "rustix",
-        "version": "1.1.6",
+        "version": "1.1.7",
         "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
     },
     {
@@ -1727,6 +1642,16 @@ export const rustComponents: ComponentInfo[] = [
     {
         "name": "rustls-pki-types",
         "version": "1.16.0",
+        "license": "MIT OR Apache-2.0"
+    },
+    {
+        "name": "rustls-platform-verifier",
+        "version": "0.7.1",
+        "license": "MIT OR Apache-2.0"
+    },
+    {
+        "name": "rustls-platform-verifier-android",
+        "version": "0.2.0",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1762,16 +1687,6 @@ export const rustComponents: ComponentInfo[] = [
     {
         "name": "schemars",
         "version": "0.8.22",
-        "license": "MIT"
-    },
-    {
-        "name": "schemars",
-        "version": "0.9.0",
-        "license": "MIT"
-    },
-    {
-        "name": "schemars",
-        "version": "1.2.3",
         "license": "MIT"
     },
     {
@@ -1895,6 +1810,11 @@ export const rustComponents: ComponentInfo[] = [
         "license": "MIT OR Apache-2.0"
     },
     {
+        "name": "simd_cesu8",
+        "version": "1.2.1",
+        "license": "Apache-2.0 OR MIT"
+    },
+    {
         "name": "simd-adler32",
         "version": "0.3.10",
         "license": "MIT"
@@ -1906,7 +1826,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "siphasher",
-        "version": "1.0.5",
+        "version": "1.0.6",
+        "license": "MIT OR Apache-2.0"
+    },
+    {
+        "name": "sirocco",
+        "version": "0.4.3",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1916,17 +1841,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "smallvec",
-        "version": "1.16.6",
+        "version": "1.16.7",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "socket2",
         "version": "0.6.7",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
-        "name": "softbuffer",
-        "version": "0.4.8",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -1986,7 +1906,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "syn",
-        "version": "3.0.10",
+        "version": "3.0.12",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -2036,27 +1956,27 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "tauri",
-        "version": "2.13.0",
+        "version": "2.13.1",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "tauri-build",
-        "version": "2.8.0",
+        "version": "2.8.1",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "tauri-codegen",
-        "version": "2.8.0",
+        "version": "2.8.1",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "tauri-macros",
-        "version": "2.8.0",
+        "version": "2.8.1",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "tauri-plugin",
-        "version": "2.8.0",
+        "version": "2.8.1",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -2106,17 +2026,17 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "tauri-runtime",
-        "version": "2.13.0",
+        "version": "2.13.1",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "tauri-runtime-wry",
-        "version": "2.13.0",
+        "version": "2.14.0",
         "license": "Apache-2.0 OR MIT"
     },
     {
         "name": "tauri-utils",
-        "version": "2.11.0",
+        "version": "2.11.1",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -2151,7 +2071,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "thiserror",
-        "version": "2.0.21",
+        "version": "2.0.27",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -2161,7 +2081,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "thiserror-impl",
-        "version": "2.0.21",
+        "version": "2.0.27",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -2191,7 +2111,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "tokio",
-        "version": "1.54.2",
+        "version": "1.55.1",
         "license": "MIT"
     },
     {
@@ -2226,7 +2146,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "toml_edit",
-        "version": "0.25.21+spec-1.1.0",
+        "version": "0.25.22+spec-1.1.0",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -2246,7 +2166,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "tower-http",
-        "version": "0.6.11",
+        "version": "0.7.1",
         "license": "MIT"
     },
     {
@@ -2261,7 +2181,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "tracing",
-        "version": "0.1.44",
+        "version": "0.1.45",
         "license": "MIT"
     },
     {
@@ -2356,7 +2276,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "uuid",
-        "version": "1.29.3",
+        "version": "1.30.0",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -2366,7 +2286,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "version-compare",
-        "version": "0.2.1",
+        "version": "0.2.2",
         "license": "MIT"
     },
     {
@@ -2401,32 +2321,27 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "wasm-bindgen",
-        "version": "0.2.130",
+        "version": "0.2.131",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "wasm-bindgen-futures",
-        "version": "0.4.80",
+        "version": "0.4.81",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "wasm-bindgen-macro",
-        "version": "0.2.130",
+        "version": "0.2.131",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "wasm-bindgen-macro-support",
-        "version": "0.2.130",
+        "version": "0.2.131",
         "license": "MIT OR Apache-2.0"
     },
     {
         "name": "wasm-bindgen-shared",
-        "version": "0.2.130",
-        "license": "MIT OR Apache-2.0"
-    },
-    {
-        "name": "wasm-streams",
-        "version": "0.4.2",
+        "version": "0.2.131",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -2441,7 +2356,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "web-sys",
-        "version": "0.3.107",
+        "version": "0.3.108",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -2458,6 +2373,11 @@ export const rustComponents: ComponentInfo[] = [
         "name": "webkit2gtk-sys",
         "version": "3.1.0",
         "license": "MIT"
+    },
+    {
+        "name": "webpki-root-certs",
+        "version": "1.0.12",
+        "license": "CDLA-Permissive-2.0"
     },
     {
         "name": "webpki-roots",
@@ -2616,6 +2536,11 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "windows-link",
+        "version": "0.100.0",
+        "license": "MIT OR Apache-2.0"
+    },
+    {
+        "name": "windows-link",
         "version": "0.101.0",
         "license": "MIT OR Apache-2.0"
     },
@@ -2721,22 +2646,22 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "zbus",
-        "version": "5.19.0",
+        "version": "5.19.2",
         "license": "MIT"
     },
     {
         "name": "zbus",
-        "version": "6.6.0",
+        "version": "6.11.0",
         "license": "MIT"
     },
     {
         "name": "zbus_macros",
-        "version": "5.19.0",
+        "version": "5.19.2",
         "license": "MIT"
     },
     {
         "name": "zbus_macros",
-        "version": "6.6.0",
+        "version": "6.11.0",
         "license": "MIT"
     },
     {
@@ -2746,7 +2671,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "zbus_utils",
-        "version": "6.2.0",
+        "version": "6.2.1",
         "license": "MIT"
     },
     {
@@ -2796,7 +2721,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "zlib-rs",
-        "version": "0.6.9",
+        "version": "0.6.10",
         "license": "Zlib"
     },
     {
@@ -2806,17 +2731,17 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "zocket",
-        "version": "0.2.1",
+        "version": "0.3.0",
         "license": "MIT"
     },
     {
         "name": "zruntime",
-        "version": "0.2.5",
+        "version": "0.3.1",
         "license": "MIT"
     },
     {
         "name": "zvariant",
-        "version": "5.15.1",
+        "version": "5.15.2",
         "license": "MIT"
     },
     {
@@ -2826,7 +2751,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "zvariant_utils",
-        "version": "4.2.0",
+        "version": "4.2.1",
         "license": "MIT"
     }
 ];

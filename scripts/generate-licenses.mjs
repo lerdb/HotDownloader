@@ -19,9 +19,9 @@ import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runLicenseCheck } from 'license-checker-rseidelsohn'
 
 const require = createRequire(import.meta.url)
-const licenseChecker = require('license-checker-rseidelsohn')
 // /full 子入口在每条 SPDX 条目上附带 licenseText 字段。
 const spdx = require('spdx-license-list/full')
 
@@ -148,40 +148,26 @@ function computeColumnWidths(components, minName, minVersion) {
 // 收集 npm 依赖（含传递依赖）
 // ---------------------------------------------------------------------------
 
-function collectNpmDeps() {
+async function collectNpmDeps() {
     console.log('📦 收集前端依赖（license-checker-rseidelsohn）...')
-    return new Promise((resolve, reject) => {
-        licenseChecker.init(
-            {
-                start: projectRoot,
-                production: true,
-                excludePrivatePackages: true,
-            },
-            (err, packages) => {
-                if (err) {
-                    return reject(
-                        new Error(
-                            `license-checker-rseidelsohn 初始化失败：${err.message}`,
-                        ),
-                    )
-                }
-
-                const result = []
-                for (const [key, info] of Object.entries(packages)) {
-                    const atIdx = key.lastIndexOf('@')
-                    const name = key.slice(0, atIdx)
-                    const version = key.slice(atIdx + 1)
-
-                    let license = normalizeLicense(info.licenses)
-                    if (hasOwn(NPM_OVERRIDES, name))
-                        license = NPM_OVERRIDES[name]
-
-                    result.push({ name, version, license })
-                }
-                resolve(sortByName(result))
-            },
-        )
+    const packages = await runLicenseCheck({
+        start: projectRoot,
+        production: true,
+        excludePrivatePackages: true,
     })
+
+    const result = []
+    for (const [key, info] of Object.entries(packages)) {
+        const atIdx = key.lastIndexOf('@')
+        const name = key.slice(0, atIdx)
+        const version = key.slice(atIdx + 1)
+
+        let license = normalizeLicense(info.licenses)
+        if (hasOwn(NPM_OVERRIDES, name)) license = NPM_OVERRIDES[name]
+
+        result.push({ name, version, license })
+    }
+    return sortByName(result)
 }
 
 // ---------------------------------------------------------------------------
