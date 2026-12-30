@@ -299,16 +299,20 @@ export const useTaskStore = defineStore('tasks', () => {
         let fallback: ReturnType<typeof setTimeout> | undefined
         const unsubscribe = await taskTransport.subscribe({
             connection(status) {
+                if (current !== session) return
                 connectionStatus.value = status
                 if (status !== 'connected') receivedQueue = false
             },
             activity(at) {
+                if (current !== session) return
                 lastServerActivityAt.value = at
             },
             settings(snapshot) {
+                if (current !== session) return
                 useSettingsStore().applyServerSnapshot(snapshot)
             },
             queue(status) {
+                if (current !== session) return
                 receivedQueue = true
                 applyQueue(status)
             },
@@ -323,6 +327,7 @@ export const useTaskStore = defineStore('tasks', () => {
                 replaceTasks(snapshot)
             },
             updated(task) {
+                if (current !== session) return
                 projectEvent(() => {
                     const previous = getTask(task.id)
                     upsert(task, previous)
@@ -362,6 +367,7 @@ export const useTaskStore = defineStore('tasks', () => {
                 })
             },
             removed(taskId) {
+                if (current !== session) return
                 projectEvent(() => {
                     progress.delete(taskId)
                     const task = getTask(taskId)
@@ -372,8 +378,9 @@ export const useTaskStore = defineStore('tasks', () => {
                     }
                 })
             },
-            // 元数据写入失败不等于文件下载失败，保留独立的提示事件。
+            // 兼容原生端和 Web 的收尾错误通知，任务最终状态以 task-updated 为准。
             metadataError(error) {
+                if (current !== session) return
                 const task = getTask(error.task_id)
                 window.$notify?.warning({
                     title: '元数据写入失败',
@@ -382,6 +389,7 @@ export const useTaskStore = defineStore('tasks', () => {
                 })
             },
             loginRefreshFailed(message) {
+                if (current !== session) return
                 reportAccountError('qqmusic', 'QQ 音乐登录已失效')
                 window.$notify?.error({
                     title: '登录刷新失败，请重新登录',
@@ -418,6 +426,8 @@ export const useTaskStore = defineStore('tasks', () => {
             if (current === session) {
                 session++
                 queueRevision++
+                connectionStatus.value = 'disconnected'
+                lastServerActivityAt.value = null
                 clearProgress()
                 pendingEvents = []
                 loading = false

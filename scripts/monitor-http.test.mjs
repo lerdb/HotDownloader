@@ -298,12 +298,29 @@ try {
                 ],
             },
         }
-        const batch = await request('/api/tasks/batch', 'POST', [item, item])
+        for (const items of [[], Array(51).fill(item)]) {
+            const invalid = await request('/api/tasks/batch', 'POST', items)
+            assert.equal(invalid.status, 400)
+        }
+        const unsupported = {
+            ...item,
+            song: { ...item.song, platform: 'unknown' },
+        }
+        const items = Array(50).fill(item)
+        items[1] = unsupported
+        const batch = await request('/api/tasks/batch', 'POST', items)
         assert.equal(batch.status, 200)
-        const [created, existing] = await batch.json()
+        const [created, rejected, ...reused] = await batch.json()
+        assert.equal(typeof rejected.Err, 'string')
+        assert.equal(reused.length, 48)
+        assert.ok(
+            reused.every(
+                (row) =>
+                    row.Ok.outcome === 'existing' &&
+                    row.Ok.task.id === created.Ok.task.id,
+            ),
+        )
         assert.equal(created.Ok.outcome, 'created')
-        assert.equal(existing.Ok.outcome, 'existing')
-        assert.equal(created.Ok.task.id, existing.Ok.task.id)
         const priority = await request('/api/tasks/control', 'POST', {
             action: 'prioritize',
             taskIds: [created.Ok.task.id, created.Ok.task.id, 'missing'],

@@ -151,6 +151,87 @@ function harness(definition, native) {
     }
 }
 
+test('song window keeps focus, remeasures appended rows and ignores detached observers', () => {
+    let observer, deactivate, activate
+    const exports = {}
+    const source = readFileSync(
+        path.join(root, 'src/composables/useSongWindow.ts'),
+        'utf8',
+    )
+    const { outputText } = ts.transpileModule(source, {
+        compilerOptions: {
+            module: ts.ModuleKind.CommonJS,
+            target: ts.ScriptTarget.ES2022,
+        },
+    })
+    vm.runInNewContext(outputText, {
+        exports,
+        require: () => ({
+            ...vue,
+            onMounted() {},
+            onBeforeUnmount() {},
+            onActivated(callback) {
+                activate = callback
+            },
+            onDeactivated(callback) {
+                deactivate = callback
+            },
+        }),
+        IntersectionObserver: class {
+            constructor(callback) {
+                this.callback = callback
+                observer = this
+            }
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+            report(target, isIntersecting, height) {
+                this.callback(
+                    [
+                        {
+                            target,
+                            isIntersecting,
+                            boundingClientRect: { height },
+                        },
+                    ],
+                    this,
+                )
+            }
+        },
+    })
+    const songs = vue.ref(
+        Array.from({ length: 100 }, (_, i) => item(String(i))),
+    )
+    const { blocks, focused, vSongBlock } = exports.useSongWindow(
+        () => songs.value,
+    )
+    assert.equal(blocks.value.flatMap((block) => block.songs).length, 100)
+    songs.value.push(item('100'))
+    const last = {
+        isConnected: true,
+        closest: () => null,
+        childElementCount: 1,
+    }
+    vSongBlock.mounted(last, { value: 10 })
+    observer.report(last, true, 95)
+    focused.value = 10
+    observer.report(last, false, 95)
+    assert.equal(blocks.value[10].songs[0].mid, '100')
+    focused.value = undefined
+    assert.equal(blocks.value[10].height, '95px')
+    songs.value.push(item('101'))
+    assert.ok(parseFloat(blocks.value[10].height) > 95)
+    const detached = observer
+    deactivate()
+    activate()
+    detached.report(last, true, 95)
+    assert.equal(blocks.value[10].songs.length, 0)
+    observer.report(last, true, 190)
+    assert.equal(blocks.value[10].songs.length, 2)
+    vSongBlock.unmounted(last, { value: 10 })
+    assert.equal(blocks.value[10].songs.length, 0)
+})
+
 for (const native of [false, true]) {
     const transport = native ? 'Tauri IPC' : 'Web HTTP'
     for (const definition of definitions) {

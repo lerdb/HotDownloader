@@ -69,7 +69,6 @@ impl Drop for ActiveDownloadGuard {
 }
 
 /// 从 panic 载荷中提取可读信息，用于上报给前端。
-// 使用更符合 Rust 惯例的动态 trait 引用，避免对 Box 的额外引用层级。
 fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = payload.downcast_ref::<&str>() {
         (*s).to_string()
@@ -372,7 +371,6 @@ impl DownloadEngine {
                     break;
                 };
 
-                let mut should_start = false;
                 let mut stale_task_id: Option<String> = None;
                 let ctrl = {
                     // 获取控制器（克隆，不持有 active_controllers 锁过久）
@@ -381,7 +379,6 @@ impl DownloadEngine {
                         controllers.get(&ctx.task_id).cloned()
                     };
 
-                    // 使用 match 确保类型一致
                     match ctrl_opt {
                         Some(ctrl) => {
                             if ctrl.cancel_token.is_cancelled() {
@@ -394,7 +391,9 @@ impl DownloadEngine {
                                 log::warn!("任务 {} 已在运行，忽略重复的就绪条目", ctx.task_id);
                                 None
                             } else if ctrl.pause_flag.load(Ordering::SeqCst) {
-                                Some(ctrl)
+                                // 释放启动锁前放回暂停项，避免移除后又留下失效条目。
+                                self.ready_tasks.lock().await.push_back(ctx);
+                                continue;
                             } else {
                                 // 恢复中的 worker 也会争用名额，必须原子预留。
                                 if !self.slots.try_acquire() {
@@ -402,7 +401,6 @@ impl DownloadEngine {
                                     break;
                                 }
                                 ctrl.started.store(true, Ordering::SeqCst);
-                                should_start = true;
                                 Some(ctrl)
                             }
                         }
@@ -424,11 +422,6 @@ impl DownloadEngine {
                 }
 
                 if let Some(ctrl) = ctrl {
-                    if !should_start {
-                        self.ready_tasks.lock().await.push_back(ctx);
-                        continue;
-                    }
-
                     let slot = Arc::new(ActiveDownloadGuard {
                         slots: self.slots.clone(),
                         held: AtomicBool::new(true),
@@ -506,15 +499,13 @@ impl DownloadEngine {
 
     /// 移除任务记录，并可选删除文件。返回 Result 以便删除失败时通知用户。
     pub async fn remove(&self, task_id: &str, delete_file: bool) -> Result<(), String> {
-        // 1. 清理就绪队列，防止任务再次启动
-        self.ready_tasks
-            .lock()
-            .await
-            .retain(|t| t.task_id != task_id);
-
         let (controller, should_wait) = {
-            // 2. 先获取 start_lock，再移除控制器并读取 started
+            // 与调度器的出队、暂停回队共用启动锁，原子移除排队项和控制器。
             let _guard = self.start_lock.lock().await;
+            self.ready_tasks
+                .lock()
+                .await
+                .retain(|t| t.task_id != task_id);
 
             // 移除控制器（所有权转移）
             let controller = self.active_controllers.lock().await.remove(task_id);
@@ -528,21 +519,21 @@ impl DownloadEngine {
             (controller, should_wait)
         }; // 锁在此处释放
 
-        // 3. 发送取消信号并唤醒（如果有控制器）
+        // 发送取消信号并唤醒正在等待恢复的 worker。
         if let Some(ctrl) = &controller {
             ctrl.cancel_token.cancel();
             ctrl.resume_notify.notify_one();
             ctrl.pause_notify.notify_one();
         }
 
-        // 4. 如果任务已启动，等待其退出
+        // 如果任务已启动，等待其退出
         if should_wait {
             if let Some(ctrl) = &controller {
                 ctrl.done.notified().await;
             }
         }
 
-        // 5. 获取最终文件路径：优先 final_paths，回退到任务上下文（避免嵌套锁）
+        // 获取最终文件路径：优先 final_paths，回退到任务上下文（避免嵌套锁）
         let final_path = {
             let paths = self.final_paths.lock().await;
             paths.get(task_id).cloned()
@@ -566,7 +557,7 @@ impl DownloadEngine {
         // 主文件删除失败时仍清理附属文件及路径映射，最后统一返回错误。
         let mut delete_error: Option<String> = None;
 
-        // 6. 删除文件（如果要求）
+        // 删除文件（如果要求）
         if delete_file {
             if let Some(path) = &final_path {
                 if let Err(e) = self.file_deleter.remove(path).await {
@@ -596,7 +587,7 @@ impl DownloadEngine {
             }
         }
 
-        // 7. 清除 final_paths 和 task_contexts
+        // 清除 final_paths 和 task_contexts
         self.final_paths.lock().await.remove(task_id);
         self.task_contexts.lock().await.remove(task_id);
 
@@ -762,6 +753,32 @@ mod tests {
         }
         assert!(engine.queue.status().paused);
         assert_eq!(engine.slots.active.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn removal_waits_for_a_paused_task_to_return_to_the_ready_queue() {
+        let engine = DownloadEngine::new(
+            Arc::new(StubRunner(Arc::new(AtomicUsize::new(0)))),
+            Arc::new(LocalFileDeleter),
+            Arc::new(crate::download::ports::NoopCompletionNotifier),
+        );
+        engine.add_task(test_context("paused")).await;
+        engine.pause("paused").await;
+
+        // 固定调度器已出队、尚未将暂停项放回的时间窗口，不依赖 sleep 猜测调度顺序。
+        let start = engine.start_lock.lock().await;
+        let ctx = engine.ready_tasks.lock().await.pop_front().unwrap();
+        let mut removing = Box::pin(engine.remove("paused", false));
+        assert!(futures_util::poll!(&mut removing).is_pending());
+        engine.ready_tasks.lock().await.push_back(ctx);
+        drop(start);
+        removing.await.unwrap();
+        assert!(engine.ready_tasks.lock().await.is_empty());
+        assert!(!engine
+            .active_controllers
+            .lock()
+            .await
+            .contains_key("paused"));
     }
 
     #[tokio::test]

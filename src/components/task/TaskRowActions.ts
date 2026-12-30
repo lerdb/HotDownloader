@@ -60,7 +60,7 @@ export function renderActions(
         return nodes
     }
 
-    // 等待中：取消（可能文件尚未创建，但用户可选择同时删除潜在的空文件）
+    // 优先下载只影响仍在就绪队列中的任务，已启动的任务由后端返回提示。
     if (task.status === 'waiting') {
         nodes.push(
             h(

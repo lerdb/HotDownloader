@@ -104,8 +104,37 @@ async function taskSession(list, actions = {}) {
     )
     const store = exports.useTaskStore(pinia.createPinia())
     const cleanup = await store.setupListeners()
-    return { store, handlers, timers, cleanup, queueReads: () => queueReads }
+    return {
+        store,
+        get handlers() {
+            return handlers
+        },
+        timers,
+        cleanup,
+        queueReads: () => queueReads,
+    }
 }
+
+test('late events from a closed subscription cannot overwrite a new session', async () => {
+    const session = await taskSession(async () => [])
+    const { store, handlers: old, cleanup } = session
+    cleanup()
+    const unsubscribe = await store.setupListeners()
+    session.handlers.connection('connected')
+    session.handlers.snapshot([{ id: 'keep', status: 'waiting' }])
+    old.connection('disconnected')
+    old.activity(123)
+    old.snapshot([])
+    old.updated({ id: 'late', status: 'completed' })
+    old.removed('keep')
+    old.queue({ paused: true })
+    assert.equal(store.connectionStatus, 'connected')
+    assert.equal(store.lastServerActivityAt, null)
+    assert.equal(store.queueStatus.paused, false)
+    assert.equal(store.tasks.length, 1)
+    assert.equal(store.tasks[0].id, 'keep')
+    unsubscribe()
+})
 
 test('SSE initializes tasks once, coalesces progress and discards stale updates', async () => {
     const { store, handlers, timers, cleanup, queueReads } = await taskSession(

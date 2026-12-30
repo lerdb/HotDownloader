@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, normalizeQualityDowngradeOrder } from '../types'
 
 type SettingKey = keyof Settings
 
-/** 这些字段由下载后端使用；网页版的路径只由服务启动环境决定。 */
+/** 这些字段由下载后端使用；网页版的下载根目录由服务启动环境决定，子目录模板可同步。 */
 const SHARED_KEYS: SettingKey[] = [
     'autoDowngrade',
     'autoRefreshLoginOnStartup',

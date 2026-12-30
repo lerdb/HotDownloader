@@ -19,7 +19,7 @@ const GAP = 10
 export function useSongWindow(songs: () => SongInfo[]) {
     const elements = new Map<HTMLElement, number>()
     const visible = shallowReactive(new Set<number>())
-    const heights = new Map<number, number>()
+    const heights = new Map<number, { rows: number; height: number }>()
     const focused = ref<number>()
     const supported = typeof IntersectionObserver !== 'undefined'
     let observer: IntersectionObserver | undefined
@@ -34,14 +34,17 @@ export function useSongWindow(songs: () => SongInfo[]) {
                 const end = Math.min(start + BLOCK_SIZE, rows.length)
                 const render =
                     !virtual || visible.has(index) || focused.value === index
-                const estimate =
-                    (end - start) * (ESTIMATED_ROW_HEIGHT + GAP) - GAP
+                // 追加分页可能填满原来的末组，旧行数测出的高度不能继续使用。
+                const count = end - start
+                const measured = heights.get(index)
+                const height =
+                    measured?.rows === count
+                        ? measured.height
+                        : count * (ESTIMATED_ROW_HEIGHT + GAP) - GAP
                 return {
                     index,
                     songs: render ? rows.slice(start, end) : [],
-                    height: render
-                        ? undefined
-                        : `${heights.get(index) ?? estimate}px`,
+                    height: render ? undefined : `${height}px`,
                 }
             },
         )
@@ -59,8 +62,12 @@ export function useSongWindow(songs: () => SongInfo[]) {
                     if (entry.isIntersecting) {
                         visible.add(index)
                     } else {
-                        if (entry.boundingClientRect.height > 0) {
-                            heights.set(index, entry.boundingClientRect.height)
+                        const rows = entry.target.childElementCount
+                        if (rows > 0 && entry.boundingClientRect.height > 0) {
+                            heights.set(index, {
+                                rows,
+                                height: entry.boundingClientRect.height,
+                            })
                         }
                         visible.delete(index)
                     }

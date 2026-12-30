@@ -171,12 +171,7 @@ impl<'a> TaskService<'a> {
         saf_folder_uri: Option<&str>,
         pending: &[TaskRecord],
     ) -> Result<String, String> {
-        let reserved = |path: &str| {
-            self.state.path_reserved(path)
-                || pending
-                    .iter()
-                    .any(|task| task.save_path.as_deref() == Some(path))
-        };
+        let reserved = |path: &str| self.state.path_reserved_in_batch(path, pending);
         if !reserved(suggested)
             && !self
                 .environment
@@ -380,10 +375,7 @@ impl<'a> TaskService<'a> {
 
         if selected.is_some() {
             let path = self.task_path_check(&task).await?;
-            let reserved = state.path_reserved(&path.original_path)
-                || pending
-                    .iter()
-                    .any(|t| t.save_path.as_ref() == Some(&path.original_path));
+            let reserved = state.path_reserved_in_batch(&path.original_path, pending);
             if path.exists || reserved {
                 // 请求中的显式选择优先于默认策略；ask 返回结果让 UI 弹窗，
                 // 用户决定后再调用同一个命令，不能由 UI 自己计算重命名路径。
@@ -473,7 +465,7 @@ impl<'a> TaskService<'a> {
         let mut errors = Vec::new();
         for id in ids {
             if self.engine.queue.status().paused {
-                self.engine.queue.remember_paused(id);
+                // 被拒绝的恢复操作不能把用户主动暂停的任务加入队列恢复名单。
                 errors.push("下载队列已暂停，请先恢复队列".to_string());
                 continue;
             }
@@ -888,6 +880,12 @@ impl<'a> TaskService<'a> {
                 }
             }
             result.succeeded = paused.len();
+            result.failed = ids.len() - paused.len();
+            if result.failed > 0 {
+                result
+                    .errors
+                    .push(format!("{} 个任务不存在或已无法暂停", result.failed));
+            }
             return Ok(result);
         }
         self.resume_many_locked(&ids).await
@@ -1090,6 +1088,61 @@ mod tests {
         assert_ne!(tasks[0].save_path, tasks[1].save_path);
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_reservations_cover_case_variants_within_and_across_batches() {
+        let state = TaskState::load(
+            Arc::new(MemoryRepository(Mutex::new(vec![]))),
+            Arc::new(QuietEvents),
+        )
+        .unwrap();
+        let engine = DownloadEngine::new(
+            Arc::new(QuietRunner),
+            Arc::new(LocalFileDeleter),
+            Arc::new(NoopCompletionNotifier),
+        );
+        let environment = ExistingOriginalPath {
+            download_dir: std::env::temp_dir().to_string_lossy().into(),
+            file_length: None,
+        };
+        let service = TaskService::new(&state, &engine, &environment);
+        let input = |title: &str| {
+            let mut req = request(Some(DuplicateAction::Rename));
+            req.song.mid = title.into();
+            req.song.title = title.into();
+            req
+        };
+        let results = service
+            .create_download_tasks(vec![input("Mix"), input("mix")])
+            .await
+            .unwrap();
+        assert!(results
+            .iter()
+            .all(|r| matches!(r, Ok(CreateTaskResult::Created { .. }))));
+        service.create_download_task(input("MIX")).await.unwrap();
+        let rows = state.list();
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1]
+            .save_path
+            .as_ref()
+            .unwrap()
+            .ends_with("mix - 歌手 (1).mp3"));
+        assert!(rows[2]
+            .save_path
+            .as_ref()
+            .unwrap()
+            .ends_with("MIX - 歌手 (2).mp3"));
+        let alias = rows[0]
+            .save_path
+            .as_ref()
+            .unwrap()
+            .to_uppercase()
+            .replace('\\', "/");
+        assert!(state.path_reserved(&alias));
+        state.remove(&rows[0].id).unwrap();
+        assert!(!state.path_reserved(&alias));
+    }
+
     #[tokio::test]
     async fn long_name_conflicts_and_legacy_retry_share_the_bounded_path() {
         let state = TaskState::load(
@@ -1190,11 +1243,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result.succeeded, 125);
+        assert_eq!(result.failed, 0);
+        let paused_id = state.list()[0].id.clone();
+        let repeated = service
+            .control_tasks(BatchControlRequest {
+                action: "pause".into(),
+                task_ids: Some(vec![paused_id.clone(), paused_id, "missing".into()]),
+                statuses: None,
+                delete_file: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!((repeated.succeeded, repeated.failed), (0, 2));
+        assert!(!repeated.errors.is_empty());
         assert!(state
             .list()
             .iter()
             .all(|task| task.status == TaskStatus::Paused));
         service.control_queue("pause").await.unwrap();
+        assert!(service
+            .resume_task(state.list()[0].id.clone())
+            .await
+            .is_err());
         assert_eq!(
             service.control_queue("resume").await.unwrap().succeeded,
             0,
@@ -1220,6 +1290,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result.succeeded, 125);
+        assert_eq!(result.failed, 0);
         assert!(state.list().is_empty());
         assert!(engine.queue.status().paused);
     }

@@ -17,6 +17,19 @@ pub trait TaskEventSink: Send + Sync {
     fn removed(&self, task_id: &str);
 }
 
+/// Windows 默认文件系统上，大小写或分隔符不同的拼写可能指向同一文件。
+/// 仅用于占用检查，保存路径和展示名称始终保留原文。
+fn path_key(path: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(windows)]
+    {
+        path.replace('/', "\\").to_lowercase().into()
+    }
+    #[cfg(not(windows))]
+    {
+        path.into()
+    }
+}
+
 /// JSON 仍按插入顺序保存。索引只在内存中维护，与记录共用同一把锁。
 #[derive(Default)]
 struct TaskTable {
@@ -48,7 +61,7 @@ impl TaskTable {
         self.by_id.insert(row.id.clone(), index);
         if let Some(path) = Self::reserved(row) {
             self.by_path
-                .entry(path.to_owned())
+                .entry(path_key(path).into_owned())
                 .or_default()
                 .insert(row.id.clone());
         }
@@ -56,10 +69,11 @@ impl TaskTable {
 
     fn release_path(&mut self, old: &TaskRecord) {
         if let Some(path) = Self::reserved(old) {
-            if let Some(ids) = self.by_path.get_mut(path) {
+            let key = path_key(path);
+            if let Some(ids) = self.by_path.get_mut(key.as_ref()) {
                 ids.remove(&old.id);
                 if ids.is_empty() {
-                    self.by_path.remove(path);
+                    self.by_path.remove(key.as_ref());
                 }
             }
         }
@@ -70,7 +84,7 @@ impl TaskTable {
             self.release_path(old);
             if let Some(path) = Self::reserved(&self.rows[index]) {
                 self.by_path
-                    .entry(path.to_owned())
+                    .entry(path_key(path).into_owned())
                     .or_default()
                     .insert(old.id.clone());
             }
@@ -166,12 +180,23 @@ impl TaskState {
         self.path_reserved_except(path, "")
     }
 
+    pub(super) fn path_reserved_in_batch(&self, path: &str, pending: &[TaskRecord]) -> bool {
+        if self.path_reserved(path) {
+            return true;
+        }
+        let key = path_key(path);
+        pending
+            .iter()
+            .filter_map(TaskTable::reserved)
+            .any(|saved| path_key(saved) == key)
+    }
+
     pub fn path_reserved_except(&self, path: &str, except_id: &str) -> bool {
         self.tasks
             .lock()
             .unwrap()
             .by_path
-            .get(path)
+            .get(path_key(path).as_ref())
             .is_some_and(|ids| ids.iter().any(|id| id != except_id))
     }
 
