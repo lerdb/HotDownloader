@@ -12,6 +12,7 @@ import {
     NEllipsis,
     type TagProps,
 } from 'naive-ui'
+import { taskTransferText } from '../../utils/format'
 import type { TaskRecord } from '../../types'
 import { renderActions, taskErrorText } from './TaskRowActions'
 import type { TaskAction, TaskActionExtra } from './TaskRowActions'
@@ -34,19 +35,6 @@ export default defineComponent({
     },
     emits: ['update:selectedRowKeys', 'action'],
     setup(props, { emit }) {
-        // 格式化速度
-        function formatSpeed(bytesPerSec: number): string {
-            if (!bytesPerSec || bytesPerSec <= 0) return ''
-            const units = ['B/s', 'KB/s', 'MB/s', 'GB/s']
-            let unitIndex = 0
-            let value = bytesPerSec
-            while (value >= 1024 && unitIndex < units.length - 1) {
-                value /= 1024
-                unitIndex++
-            }
-            return `${value.toFixed(1)} ${units[unitIndex]}`
-        }
-
         // 进度百分比
         function progressPercent(task: TaskRecord): number {
             if (task.status === 'completed' || task.status === 'processing')
@@ -108,6 +96,7 @@ export default defineComponent({
             const checked = props.selectedRowKeys.includes(task.id)
             const disabled = task.status === 'downloading'
 
+            const transfer = taskTransferText(task)
             const cardChildren = [
                 // 头部：复选框 + 歌曲信息
                 h('div', { class: 'task-card-header' }, [
@@ -139,15 +128,8 @@ export default defineComponent({
                         () => status.label,
                     ),
                     h('span', { class: 'task-card-quality' }, task.quality),
-                    // 速度仅在 downloading 状态且 speed > 0 时显示，避免暂停或错误状态残留速度
-                    task.status === 'downloading' &&
-                    task.speed &&
-                    task.speed > 0
-                        ? h(
-                              'span',
-                              { class: 'task-card-speed' },
-                              formatSpeed(task.speed),
-                          )
+                    transfer
+                        ? h('span', { class: 'task-card-speed' }, transfer)
                         : null,
                 ]),
 

@@ -38,6 +38,7 @@
                     v-for="song in block.songs"
                     :key="song.mid"
                     :song="song"
+                    :playback-queue="songs"
                     :selected="selectedIdSet.has(song.mid)"
                     :selection-disabled="selectingAll"
                     @toggle-select="(val) => toggleSelect(song.mid, val)"

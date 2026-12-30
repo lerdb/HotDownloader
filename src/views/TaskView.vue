@@ -21,6 +21,40 @@
 
         <!-- 批量操作栏：按当前标签页显示可用的一键操作 -->
         <div v-if="showToolbar && !focusedId" class="task-toolbar">
+            <div v-if="tabCounts.total" class="task-stats task-toolbar-hint">
+                <span
+                    >全部记录已完成 {{ tabCounts.completed }} 首 ·
+                    {{ formatFileSize(taskStore.stats.completedBytes) }}</span
+                >
+                <template v-if="tabCounts.downloading || tabCounts.waiting">
+                    <span v-if="taskStore.queueStatus.paused">队列已暂停</span>
+                    <span v-else-if="taskStore.connectionStatus !== 'connected'"
+                        >等待同步</span
+                    >
+                    <template v-else>
+                        <span
+                            >总速度
+                            {{
+                                formatSpeed(taskStore.stats.speed) || '—'
+                            }}</span
+                        >
+                        <span v-if="taskStore.stats.unknownSizes"
+                            >已知待传
+                            {{
+                                formatFileSize(taskStore.stats.remainingBytes)
+                            }}，另有
+                            {{ taskStore.stats.unknownSizes }} 首大小未知</span
+                        >
+                        <span v-else
+                            >待传
+                            {{
+                                formatFileSize(taskStore.stats.remainingBytes)
+                            }}</span
+                        >
+                        <span v-if="queueEta">预计还需 {{ queueEta }}</span>
+                    </template>
+                </template>
+            </div>
             <div class="task-filters">
                 <n-input
                     v-model:value="keyword"
@@ -220,6 +254,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { formatFileSize, formatRemaining, formatSpeed } from '../utils/format'
 import { filterTasks, taskFocusId } from '../utils/taskFocus'
 import { PLATFORMS } from '../config/platforms'
 import { errorLabels } from '../components/task/TaskRowActions'
@@ -313,6 +348,10 @@ const page = ref(1)
 const pageSize = ref(50)
 
 const tabCounts = computed(() => taskStore.counts)
+const queueEta = computed(() => {
+    const { remainingBytes, unknownSizes, speed } = taskStore.stats
+    return unknownSizes ? '' : formatRemaining(remainingBytes, speed)
+})
 const filteredTasks = computed(() => {
     if (focusedId.value) return focusedTask.value ? [focusedTask.value] : []
     return filterTasks(taskStore.tasks, activeTab.value, '', {
@@ -697,6 +736,14 @@ async function handleClearAll() {
     background: var(--bg-sidebar);
     border: 1px solid var(--border-color);
     border-radius: 8px;
+}
+
+.task-stats {
+    display: flex;
+    flex: 1 0 100%;
+    gap: 4px 16px;
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
 }
 
 .task-filters {

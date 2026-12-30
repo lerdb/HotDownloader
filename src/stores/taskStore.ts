@@ -33,6 +33,34 @@ export const useTaskStore = defineStore('tasks', () => {
         interrupted: 0,
         error: 0,
     })
+    // 进度事件只增减受影响行的贡献，统计不依赖当前分页、筛选或历史记录总数。
+    const emptyStats = {
+        completedBytes: 0,
+        remainingBytes: 0,
+        unknownSizes: 0,
+        speed: 0,
+    }
+    const stats = shallowReactive({ ...emptyStats })
+    function account(task: TaskRecord, direction: 1 | -1) {
+        const downloaded = Math.max(0, task.downloaded || 0)
+        if (task.status === 'completed') {
+            stats.completedBytes +=
+                direction * (downloaded || task.fileSize || 0)
+            return
+        }
+        if (
+            task.audioCheckpoint ||
+            (task.status !== 'waiting' && task.status !== 'downloading')
+        )
+            return
+        if (task.status === 'downloading' && task.speed && task.speed > 0)
+            stats.speed += direction * task.speed
+        if (task.fileSize > 0)
+            stats.remainingBytes +=
+                direction * Math.max(0, task.fileSize - downloaded)
+        else stats.unknownSizes += direction
+    }
+
     const progress = new Map<string, TaskRecord>()
     let flushTimer: ReturnType<typeof setTimeout> | undefined
     function clearProgress() {
@@ -45,9 +73,11 @@ export const useTaskStore = defineStore('tasks', () => {
         for (const [id, next] of progress) {
             const row = getTask(id)
             if (row?.status === 'downloading') {
+                account(row, -1)
                 row.downloaded = next.downloaded
                 row.fileSize = next.fileSize
                 row.speed = next.speed
+                account(row, 1)
             }
         }
         progress.clear()
@@ -56,6 +86,7 @@ export const useTaskStore = defineStore('tasks', () => {
     function replaceTasks(snapshot: TaskRecord[]) {
         clearProgress()
         taskById.clear()
+        Object.assign(stats, emptyStats)
         for (const key of Object.keys(counts) as (keyof typeof counts)[])
             counts[key] = 0
         for (const task of snapshot) upsert(task, undefined)
@@ -127,7 +158,9 @@ export const useTaskStore = defineStore('tasks', () => {
             return
         }
         progress.delete(task.id)
-        if (!previous) counts.total++
+        if (previous) account(previous, -1)
+        else counts.total++
+        account(task, 1)
         if (previous?.status !== task.status) {
             if (previous) counts[previous.status]--
             counts[task.status]++
@@ -333,6 +366,7 @@ export const useTaskStore = defineStore('tasks', () => {
                     progress.delete(taskId)
                     const task = getTask(taskId)
                     if (task && taskById.delete(taskId)) {
+                        account(task, -1)
                         counts[task.status]--
                         counts.total--
                     }
@@ -398,6 +432,7 @@ export const useTaskStore = defineStore('tasks', () => {
         tasks,
         getTask,
         counts,
+        stats,
         createBatch: taskTransport.createBatch,
         batchSubmission,
         runSubmission: submission.run,

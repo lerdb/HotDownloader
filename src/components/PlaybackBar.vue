@@ -6,12 +6,35 @@
                     {{ player.song.title }}
                 </div>
                 <div class="track-subtitle">
+                    <span v-if="player.queue.length > 1"
+                        >{{ player.queueIndex + 1 }}/{{ player.queue.length }} ·
+                    </span>
                     {{ player.song.artist
                     }}<span v-if="player.source">
                         · {{ player.source.quality }}</span
                     >
                 </div>
             </div>
+            <n-button
+                v-if="player.queue.length > 1"
+                size="small"
+                circle
+                quaternary
+                aria-label="上一首"
+                title="上一首"
+                :disabled="player.queueIndex <= 0"
+                @click="player.changeTrack(-1)"
+            >
+                <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                >
+                    <path d="M5 5h2v14H5zm14 0L8 12l11 7z" />
+                </svg>
+            </n-button>
             <n-button
                 size="small"
                 :loading="player.status === 'loading'"
@@ -24,6 +47,26 @@
                           ? '重试'
                           : '播放'
                 }}
+            </n-button>
+            <n-button
+                v-if="player.queue.length > 1"
+                size="small"
+                circle
+                quaternary
+                aria-label="下一首"
+                title="下一首"
+                :disabled="player.queueIndex >= player.queue.length - 1"
+                @click="player.changeTrack(1)"
+            >
+                <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                >
+                    <path d="M17 5h2v14h-2zM5 5l11 7-11 7z" />
+                </svg>
             </n-button>
             <n-button
                 size="small"

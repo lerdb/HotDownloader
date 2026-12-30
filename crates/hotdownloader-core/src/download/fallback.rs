@@ -1,7 +1,7 @@
 //! 运行中的任务按固定顺序切换品质；不创建新任务，也不占用额外调度槽。
 use futures_util::future::BoxFuture;
 
-use super::{config::DownloadConfig, context::TaskContext, path::resolve_download_path};
+use super::{config::DownloadConfig, context::TaskContext, path::resolve_task_path};
 use crate::task::{
     contract::TaskStatus, rules::TaskRules, service::TaskEnvironment, state::TaskState,
 };
@@ -77,13 +77,8 @@ impl DownloadQualityFallback for TaskQualityFallback<'_> {
             next.url.clear();
             next.key.clear();
             next.song_info.quality = quality.quality.clone();
-            let (is_saf, original, uri) = resolve_download_path(
-                &config.download_dir,
-                &config.naming_template,
-                config.saf_folder_uri.as_deref(),
-                &next.song_info,
-                &next.quality_filename,
-            )?;
+            let (is_saf, original, uri) =
+                resolve_task_path(config, &next.song_info, &next.quality_filename)?;
             let available_path = |path: &str| {
                 !self.state.path_reserved_except(path, &context.task_id)
                     && !self.environment.file_exists(path, is_saf, uri.as_deref())

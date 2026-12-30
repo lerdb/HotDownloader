@@ -6,8 +6,8 @@
                 <code class="preview-value">{{ exampleArtists }}</code>
             </div>
             <div class="preview-line">
-                <span class="preview-label">文件名：</span>
-                <code class="preview-value">{{ exampleFilename }}.flac</code>
+                <span class="preview-label">保存路径：</span>
+                <code class="preview-value">{{ examplePath }}</code>
             </div>
         </div>
     </n-form-item>
@@ -29,8 +29,14 @@ const exampleSong = {
     quality: 'flac',
 }
 
-// 过滤非法字符的函数（与后端 sanitize_name 一致）
-const sanitize = (raw: string) => raw.replace(/[\\/:*?"<>|]/g, '_')
+// 同下载核心一样，先分隔模板，再清理各级目录中的元数据。
+function sanitize(raw: string) {
+    const name = raw.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    const base = name.split('.')[0]?.trimEnd() ?? ''
+    return /^(CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³])$/i.test(base)
+        ? '_' + name
+        : name
+}
 
 // 当前配置下的多歌手拼接结果（空值时回退为中文顿号）
 const exampleArtists = computed(() => {
@@ -38,28 +44,41 @@ const exampleArtists = computed(() => {
     return exampleSong.artistList.join(sep)
 })
 
-// 根据当前模板与歌手拼接结果，生成示例文件名
-const exampleFilename = computed(() => {
-    const artist = exampleArtists.value
-    const template =
-        settingsStore.settings.namingTemplate || '{song} - {artist}'
-    let name = template
+function expand(template: string) {
+    return template
         .replaceAll('{song}', exampleSong.song)
-        .replaceAll('{artist}', artist)
+        .replaceAll('{artist}', () => exampleArtists.value)
         .replaceAll('{album}', exampleSong.album)
         .replaceAll('{quality}', exampleSong.quality)
+}
 
-    const sanitized = sanitize(name).trim()
-    if (!sanitized) {
-        const fallback = '{song} - {artist}'
-            .replaceAll('{song}', exampleSong.song)
-            .replaceAll('{artist}', artist)
-            .replaceAll('{album}', exampleSong.album)
-            .replaceAll('{quality}', exampleSong.quality)
-        const fallbackSanitized = sanitize(fallback).trim()
-        return fallbackSanitized || '未知歌曲'
-    }
-    return sanitized
+const examplePath = computed(() => {
+    const { downloadDir, directoryTemplate, namingTemplate, safFolderName } =
+        settingsStore.settings
+    const saf = downloadDir === 'saf://'
+    const root = saf
+        ? safFolderName || 'SAF 文件夹'
+        : downloadDir || '默认下载目录'
+    const folders = saf
+        ? []
+        : directoryTemplate
+              .split(/[\\/]/)
+              .map((part) => part.trim())
+              .filter(Boolean)
+              .map(
+                  (part) =>
+                      sanitize(
+                          expand(part)
+                              .trim()
+                              .replace(/[ .]+$/, ''),
+                      ) || '未知',
+              )
+    const name = sanitize(expand(namingTemplate))
+    const stem = name.trim() ? name : sanitize(expand('{song} - {artist}'))
+    const separator = root.includes('\\') ? '\\' : '/'
+    return [root.replace(/[\\/]+$/, ''), ...folders, stem + '.flac'].join(
+        separator,
+    )
 })
 </script>
 

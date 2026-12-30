@@ -90,6 +90,7 @@ export interface Settings {
     /** 用户定义的降级尝试顺序；排在目标音质之后的项目才会被依次尝试。 */
     qualityDowngradeOrder: Quality[]
     downloadDir: string
+    directoryTemplate: string
     namingTemplate: string
     maxConcurrent: number
     jumpToTask: boolean
@@ -333,6 +334,7 @@ export const DEFAULT_SETTINGS: Settings = {
     // 必须克隆默认数组，避免设置页排序时意外修改全局常量。
     qualityDowngradeOrder: [...QUALITY_DOWNGRADE_ORDER],
     downloadDir: '',
+    directoryTemplate: '',
     namingTemplate: '{song} - {artist}',
     maxConcurrent: 3,
     jumpToTask: true,

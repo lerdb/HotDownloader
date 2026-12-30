@@ -8,7 +8,7 @@ use crate::download::config::DownloadConfig;
 use crate::download::context::TaskContext;
 use crate::download::engine::TaskController;
 use crate::download::link::fetch_download_link_with_retry;
-use crate::download::path::resolve_download_path;
+use crate::download::path::resolve_task_path;
 use crate::download::ports::{DownloadWorkerPorts, FileOpenRequest, PostprocessRequest};
 use crate::download::transfer::{
     classify_http_response, request_download_response, write_response_stream, ResponseAction,
@@ -53,13 +53,7 @@ pub async fn download_task(
             (false, ctx.save_path.clone(), None)
         }
     } else {
-        match resolve_download_path(
-            &config.download_dir,
-            &config.naming_template,
-            config.saf_folder_uri.as_deref(),
-            &ctx.song_info,
-            &ctx.quality_filename,
-        ) {
+        match resolve_task_path(&config, &ctx.song_info, &ctx.quality_filename) {
             Ok(path) => path,
             Err(error) => {
                 progress_sink.error(&ctx.task_id, &error);
@@ -69,6 +63,18 @@ pub async fn download_task(
     };
 
     log::info!("任务 {} 开始下载，文件路径: {}", ctx.task_id, download_dir);
+
+    if !is_saf {
+        if let Some(parent) = std::path::Path::new(&download_dir).parent() {
+            if let Err(error) = super::path::check_subdirectories(
+                std::path::Path::new(&config.download_dir),
+                parent,
+            ) {
+                progress_sink.error(&ctx.task_id, &error);
+                return false;
+            }
+        }
+    }
 
     // 2. 创建目录并验证（仅普通模式需要）
     if ctx.audio_checkpoint.is_none() && !is_saf {
@@ -602,6 +608,7 @@ mod tests {
         };
         let config = DownloadConfig {
             download_dir: std::env::temp_dir().to_string_lossy().to_string(),
+            directory_template: String::new(),
             naming_template: "{song} - {artist}".into(),
             saf_folder_uri: None,
             write_metadata: false,
@@ -779,6 +786,7 @@ mod tests {
                 controller,
                 DownloadConfig {
                     download_dir: std::env::temp_dir().to_string_lossy().into(),
+                    directory_template: String::new(),
                     naming_template: "{song}".into(),
                     saf_folder_uri: None,
                     write_metadata: false,

@@ -909,13 +909,8 @@ impl<'a> TaskService<'a> {
         };
         // 路径检查与 worker 使用同一套核心配置规则，避免创建和实际下载选择不同的目录。
         let config = self.environment.download_config();
-        let (is_saf, download_dir, saf_folder_uri) = crate::download::path::resolve_download_path(
-            &config.download_dir,
-            &config.naming_template,
-            config.saf_folder_uri.as_deref(),
-            &song_info,
-            &task.filename,
-        )?;
+        let (is_saf, download_dir, saf_folder_uri) =
+            crate::download::path::resolve_task_path(&config, &song_info, &task.filename)?;
 
         // 路径解析交给运行时。Android 传入相对文件名，普通文件系统传入完整路径。
         let exists = self

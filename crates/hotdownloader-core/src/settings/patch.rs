@@ -142,6 +142,9 @@ fn validate_field(
         "defaultQuality" => value
             .as_str()
             .is_some_and(|text| !text.is_empty() && text.len() <= 512),
+        "directoryTemplate" => value
+            .as_str()
+            .is_some_and(|text| crate::download::path::directory_parts(text).is_ok()),
         // 空模板和空连接符由现有下载逻辑处理，这里保留用户原有设置语义。
         "namingTemplate" | "artistSeparator" => {
             value.as_str().is_some_and(|text| text.len() <= 512)

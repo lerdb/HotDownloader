@@ -6,6 +6,7 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import * as pinia from 'pinia'
 import { createBatchSubmission } from '../src/utils/batchSubmission.ts'
+import { formatRemaining, taskTransferText } from '../src/utils/format.ts'
 import { filterTasks, taskFocusId } from '../src/utils/taskFocus.ts'
 
 test('monitor task link finds a task beyond page one regardless of old status tab', () => {
@@ -223,4 +224,84 @@ test('task search combines words, source, actual quality, status and error acros
         filterTasks(tasks, 'all', '', { ...filters, keyword: '.mp3' }).length,
         3,
     )
+})
+
+test('queue totals track progress, status changes, unknown sizes and snapshot replacement', async () => {
+    const { store, handlers, timers, cleanup } = await taskSession(
+        async () => [],
+    )
+    const row = {
+        id: 'a',
+        status: 'downloading',
+        downloaded: 100,
+        fileSize: 500,
+        speed: 10,
+    }
+    handlers.snapshot([
+        row,
+        { ...row, id: 'second', speed: 15 },
+        { ...row, id: 'queued', status: 'waiting' },
+        { ...row, id: 'missing', fileSize: 0, speed: 0 },
+        { ...row, id: 'paused', status: 'paused' },
+        { ...row, id: 'done', status: 'completed', downloaded: 501 },
+        {
+            ...row,
+            id: 'tags',
+            status: 'waiting',
+            audioCheckpoint: { size: 500 },
+        },
+    ])
+    assert.deepEqual(
+        { ...store.stats },
+        {
+            completedBytes: 501,
+            remainingBytes: 1200,
+            speed: 25,
+            unknownSizes: 1,
+        },
+    )
+    handlers.removed('missing')
+    handlers.updated({ ...row, id: 'second', status: 'paused' })
+    handlers.updated({ ...row, downloaded: 200, speed: 20 })
+    handlers.updated({ ...row, downloaded: 300, speed: 30 })
+    timers.get(150)()
+    assert.deepEqual(
+        { ...store.stats },
+        {
+            completedBytes: 501,
+            remainingBytes: 600,
+            speed: 30,
+            unknownSizes: 0,
+        },
+    )
+    handlers.updated({ ...row, status: 'completed', downloaded: 500 })
+    handlers.removed('done')
+    assert.deepEqual(
+        { ...store.stats },
+        { completedBytes: 500, remainingBytes: 400, speed: 0, unknownSizes: 0 },
+    )
+    handlers.snapshot([])
+    assert.deepEqual(
+        { ...store.stats },
+        { completedBytes: 0, remainingBytes: 0, speed: 0, unknownSizes: 0 },
+    )
+    cleanup()
+})
+
+test('ETA only appears during measured transfers with bytes remaining', () => {
+    const task = {
+        status: 'downloading',
+        fileSize: 4096,
+        downloaded: 1024,
+        speed: 1024,
+    }
+    assert.equal(taskTransferText(task), '1.0 KB/s · 约剩 3 秒')
+    assert.equal(taskTransferText({ ...task, status: 'paused' }), '')
+    assert.equal(taskTransferText({ ...task, fileSize: 0 }), '1.0 KB/s')
+    assert.equal(taskTransferText({ ...task, speed: 0 }), '')
+    assert.equal(formatRemaining(-10, 1), '')
+    assert.equal(formatRemaining(0, 1), '')
+    assert.equal(formatRemaining(1, 10), '1 秒')
+    assert.equal(formatRemaining(70, 1), '2 分钟')
+    assert.equal(formatRemaining(3660, 1), '1 小时 1 分钟')
 })

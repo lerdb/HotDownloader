@@ -1,3 +1,5 @@
+import type { TaskRecord } from '../types'
+
 /**
  * 格式化播放量显示。
  * 规则：
@@ -58,7 +60,35 @@ export function formatSpeed(bytesPerSec: number): string {
 export function formatFileSize(bytes: number): string {
     if (bytes === 0) return '0 B'
     const units = ['B', 'KB', 'MB', 'GB', 'TB']
-    const i = Math.floor(Math.log(bytes) / Math.log(1024))
+    const i = Math.min(
+        units.length - 1,
+        Math.floor(Math.log(bytes) / Math.log(1024)),
+    )
     const value = bytes / Math.pow(1024, i)
     return `${value.toFixed(2)} ${units[i]}`
+}
+
+/** 使用下载核心已平滑的字节速度，只估算实际传输时间。 */
+export function formatRemaining(bytes: number, speed: number): string {
+    if (!(bytes > 0 && speed > 0) || !Number.isFinite(bytes / speed)) return ''
+    const seconds = Math.ceil(bytes / speed)
+    if (seconds < 60) return seconds + ' 秒'
+    const minutes = Math.ceil(seconds / 60)
+    if (minutes < 60) return minutes + ' 分钟'
+    const rest = minutes % 60
+    return (
+        Math.floor(minutes / 60) + ' 小时' + (rest ? ' ' + rest + ' 分钟' : '')
+    )
+}
+
+export function taskTransferText(task: TaskRecord): string {
+    if (
+        task.status !== 'downloading' ||
+        task.audioCheckpoint ||
+        !task.speed ||
+        task.speed <= 0
+    )
+        return ''
+    const eta = formatRemaining(task.fileSize - task.downloaded, task.speed)
+    return formatSpeed(task.speed) + (eta ? ' · 约剩 ' + eta : '')
 }

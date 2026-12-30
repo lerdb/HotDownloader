@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref, shallowRef } from 'vue'
 import { releasePlayback, resolvePlayback } from '../api/playbackApi'
 import type { PlaybackSource, SongInfo } from '../types'
 
@@ -8,6 +8,8 @@ type PlaybackStatus =
 
 export const usePlayerStore = defineStore('player', () => {
     const song = ref<SongInfo | null>(null)
+    const queue = shallowRef<readonly SongInfo[]>([])
+    const queueIndex = ref(-1)
     const source = ref<PlaybackSource | null>(null)
     const status = ref<PlaybackStatus>('idle')
     const error = ref('')
@@ -70,7 +72,7 @@ export const usePlayerStore = defineStore('player', () => {
 
     async function toggle() {
         if (status.value === 'error' && song.value) {
-            await play(song.value)
+            await loadSong(song.value)
         } else if (audio) {
             error.value = ''
             if (!audio.paused) audio.pause()
@@ -78,11 +80,34 @@ export const usePlayerStore = defineStore('player', () => {
         }
     }
 
-    async function play(candidate: SongInfo) {
+    async function play(
+        candidate: SongInfo,
+        songs: readonly SongInfo[] = [candidate],
+    ) {
+        // 固定点击时已加载的顺序，切换页面或虚拟列表卸载均不影响连续播放。
+        const index = songs.findIndex(
+            (item) =>
+                item.platform === candidate.platform &&
+                item.mid === candidate.mid,
+        )
+        queue.value = index < 0 ? [candidate] : songs.slice()
+        queueIndex.value = Math.max(index, 0)
         if (isCurrent(candidate) && status.value !== 'error') {
             if (status.value !== 'loading') await toggle()
             return
         }
+        await loadSong(candidate)
+    }
+
+    async function changeTrack(step: -1 | 1) {
+        const index = queueIndex.value + step
+        const next = queue.value[index]
+        if (!next) return
+        queueIndex.value = index
+        await loadSong(next)
+    }
+
+    async function loadSong(candidate: SongInfo) {
         const request = ++generation
         clearAudio()
         song.value = { ...candidate }
@@ -120,6 +145,7 @@ export const usePlayerStore = defineStore('player', () => {
                 ended: () => {
                     status.value = 'ended'
                     buffering.value = false
+                    void changeTrack(1)
                 },
                 durationchange: () => {
                     duration.value = Number.isFinite(element.duration)
@@ -170,6 +196,8 @@ export const usePlayerStore = defineStore('player', () => {
         generation++
         clearAudio()
         song.value = null
+        queue.value = []
+        queueIndex.value = -1
         status.value = 'idle'
         error.value = ''
     }
@@ -177,6 +205,9 @@ export const usePlayerStore = defineStore('player', () => {
     onScopeDispose(stop)
     return {
         song,
+        queue,
+        queueIndex,
+        changeTrack,
         source,
         status,
         error,

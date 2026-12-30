@@ -356,7 +356,10 @@ async fn changed_or_missing_audio_is_never_opened_for_download_on_postprocess_re
 
 #[tokio::test]
 async fn master_and_hires_rejected_then_flac_completes_same_task() {
-    let f = Fixture::new(json!({"namingTemplate":"{song} - {quality}"})).await;
+    let f = Fixture::new(
+        json!({"directoryTemplate":"{quality}", "namingTemplate":"{song} - {quality}"}),
+    )
+    .await;
     let (url, server) = local_audio().await;
     let links = Links {
         success_file: "fallback.flac".into(),
@@ -380,6 +383,12 @@ async fn master_and_hires_rejected_then_flac_completes_same_task() {
         .as_ref()
         .unwrap()
         .ends_with("Synthetic - flac.flac"));
+    assert_eq!(
+        Path::new(task.save_path.as_ref().unwrap())
+            .parent()
+            .unwrap(),
+        f.env.directory.join("flac")
+    );
     assert_eq!(std::fs::read(task.file_path.unwrap()).unwrap(), b"TEST");
     assert_eq!(f.state.list().len(), 1);
     assert!(!f

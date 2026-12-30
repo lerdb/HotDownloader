@@ -131,6 +131,7 @@ const settingLabels: Partial<Record<keyof Settings, string>> = {
     autoRefreshLoginOnStartup: '启动时检查并尝试续期登录',
     qualityDowngradeOrder: '音质降级顺序',
     downloadDir: '下载目录',
+    directoryTemplate: '下载子目录模板',
     namingTemplate: '文件命名规则',
     maxConcurrent: '并发下载数',
     jumpToTask: '添加后跳转任务',

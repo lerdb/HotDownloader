@@ -66,7 +66,7 @@
                 size="small"
                 :loading="player.isCurrent(song) && player.status === 'loading'"
                 :type="player.isCurrent(song) ? 'primary' : 'default'"
-                @click.stop="player.play(song)"
+                @click.stop="player.play(song, playbackQueue)"
             >
                 {{
                     player.isCurrent(song) && player.status === 'playing'
@@ -99,6 +99,7 @@ const player = usePlayerStore()
 
 const props = defineProps<{
     song: SongInfo
+    playbackQueue: readonly SongInfo[]
     selected: boolean
     selectionDisabled?: boolean
 }>()

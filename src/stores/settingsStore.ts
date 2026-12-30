@@ -12,6 +12,7 @@ const SHARED_KEYS: SettingKey[] = [
     'autoDowngrade',
     'autoRefreshLoginOnStartup',
     'qualityDowngradeOrder',
+    'directoryTemplate',
     'namingTemplate',
     'maxConcurrent',
     'artistSeparator',

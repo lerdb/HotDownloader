@@ -33,6 +33,7 @@ pub enum LyricFormat {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DownloadConfig {
     pub download_dir: String,
+    pub directory_template: String,
     pub naming_template: String,
     pub saf_folder_uri: Option<String>,
     pub write_metadata: bool,
@@ -67,6 +68,11 @@ impl DownloadConfig {
 
         Self {
             download_dir,
+            directory_template: settings
+                .get("directoryTemplate")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default()
+                .to_string(),
             naming_template: settings
                 .get("namingTemplate")
                 .and_then(|value| value.as_str())

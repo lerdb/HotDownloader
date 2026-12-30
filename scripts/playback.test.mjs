@@ -202,3 +202,57 @@ test('song identity includes its platform and disposing cancels pending playback
     assert.equal(h.store.song, null)
     assert.ok(h.released.includes('session-456'))
 })
+
+test('loaded list order survives navigation and ends without wrapping', async () => {
+    const h = harness()
+    const list = [song('a'), song('a', 'kuwo'), song('b')]
+    await h.store.play(list[1], list)
+    list.splice(0)
+    assert.equal(h.store.queueIndex, 1)
+    assert.equal(h.store.queue.length, 3)
+    await h.store.changeTrack(-1)
+    await h.store.changeTrack(-1)
+    assert.equal(h.store.queueIndex, 0)
+    assert.equal(h.store.song.platform, 'qqmusic')
+    assert.equal(h.calls.length, 2)
+    h.elements[1].dispatchEvent(new Event('ended'))
+    await new Promise((done) => setImmediate(done))
+    assert.equal(h.store.song.platform, 'kuwo')
+    assert.equal(h.store.status, 'playing')
+    await h.store.changeTrack(1)
+    h.elements[3].dispatchEvent(new Event('ended'))
+    await h.store.changeTrack(1)
+    assert.equal(h.store.status, 'ended')
+    assert.equal(h.calls.length, 4)
+    h.store.stop()
+    assert.equal(h.store.queue.length, 0)
+    assert.equal(h.store.queueIndex, -1)
+    h.store.$dispose()
+})
+
+test('rapid queue navigation releases late streams and retry retains the queue', async () => {
+    const pending = deferred()
+    let failed = false
+    const h = harness(async ({ mid }) => {
+        if (mid === 'b') return pending.promise
+        if (mid === 'c' && !failed) {
+            failed = true
+            throw new Error('unavailable')
+        }
+        return link(mid)
+    })
+    const list = [song('a'), song('b'), song('c')]
+    await h.store.play(list[0], list)
+    const late = h.store.changeTrack(1)
+    await h.store.changeTrack(1)
+    assert.equal(h.store.status, 'error')
+    await h.store.toggle()
+    pending.resolve(link('b'))
+    await late
+    assert.equal(h.store.queueIndex, 2)
+    assert.equal(h.store.queue.length, 3)
+    assert.equal(h.store.song.mid, 'c')
+    assert.equal(h.store.status, 'playing')
+    assert.deepEqual(h.released, ['session-a', 'session-b'])
+    h.store.$dispose()
+})
