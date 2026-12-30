@@ -99,10 +99,21 @@ export const usePlayerStore = defineStore('player', () => {
         await loadSong(candidate)
     }
 
-    async function changeTrack(step: -1 | 1) {
-        const index = queueIndex.value + step
+    function changeTrack(step: -1 | 1) {
+        return playTrackAt(queueIndex.value + step)
+    }
+
+    async function playTrackAt(index: number) {
         const next = queue.value[index]
         if (!next) return
+        if (index === queueIndex.value) {
+            if (status.value === 'playing' || status.value === 'loading') return
+            if (status.value === 'paused' && audio) {
+                error.value = ''
+                await start(audio)
+                return
+            }
+        }
         queueIndex.value = index
         await loadSong(next)
     }
@@ -208,6 +219,7 @@ export const usePlayerStore = defineStore('player', () => {
         queue,
         queueIndex,
         changeTrack,
+        playTrackAt,
         source,
         status,
         error,
