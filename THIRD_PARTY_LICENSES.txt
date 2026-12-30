@@ -34,8 +34,8 @@ atk                                                  0.19.0                     
 atk-sys                                              0.19.0                         MIT
 atomic-waker                                         1.1.2                          Apache-2.0 OR MIT
 autocfg                                              1.5.1                          Apache-2.0 OR MIT
-aws-lc-rs                                            1.19.0                         ISC AND (Apache-2.0 OR ISC)
-aws-lc-sys                                           0.47.0                         ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)
+aws-lc-rs                                            1.20.0                         ISC AND (Apache-2.0 OR ISC)
+aws-lc-sys                                           0.48.0                         ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)
 base64                                               0.21.7                         MIT OR Apache-2.0
 base64                                               0.22.1                         MIT OR Apache-2.0
 base64                                               0.23.1                         MIT OR Apache-2.0
@@ -74,7 +74,7 @@ compression-codecs                                   0.4.49                     
 compression-core                                     0.4.34                         MIT OR Apache-2.0
 concurrent-queue                                     2.5.0                          Apache-2.0 OR MIT
 const-oid                                            0.10.3                         Apache-2.0 OR MIT
-cookie                                               0.18.3                         MIT OR Apache-2.0
+cookie                                               0.18.4                         MIT OR Apache-2.0
 core_detect                                          1.0.0                          MIT OR Apache-2.0
 core-foundation                                      0.10.1                         MIT OR Apache-2.0
 core-foundation-sys                                  0.8.7                          MIT OR Apache-2.0
@@ -140,7 +140,6 @@ foreign-types                                        0.5.0                      
 foreign-types-macros                                 0.2.4                          MIT OR Apache-2.0
 foreign-types-shared                                 0.3.1                          MIT OR Apache-2.0
 form_urlencoded                                      1.2.3                          MIT OR Apache-2.0
-fs_extra                                             1.3.0                          MIT
 futures-channel                                      0.3.34                         MIT OR Apache-2.0
 futures-core                                         0.3.34                         MIT OR Apache-2.0
 futures-executor                                     0.3.34                         MIT OR Apache-2.0
@@ -200,7 +199,7 @@ ident_case                                           1.0.1                      
 idna                                                 1.1.0                          MIT OR Apache-2.0
 idna_adapter                                         1.2.2                          Apache-2.0 OR MIT
 indexmap                                             1.9.3                          Apache-2.0 OR MIT
-indexmap                                             2.14.2                         Apache-2.0 OR MIT
+indexmap                                             2.15.0                         Apache-2.0 OR MIT
 infer                                                0.22.0                         MIT
 inout                                                0.1.4                          MIT OR Apache-2.0
 ipnet                                                2.12.3                         MIT OR Apache-2.0
@@ -252,7 +251,7 @@ memoffset                                            0.9.1                      
 mime                                                 0.3.18                         MIT OR Apache-2.0
 miniz_oxide                                          0.8.9                          MIT OR Zlib OR Apache-2.0
 miniz_oxide                                          0.9.1                          MIT OR Zlib OR Apache-2.0
-mio                                                  1.2.5                          MIT
+mio                                                  1.2.6                          MIT
 muda                                                 0.22.2                         Apache-2.0 OR MIT
 multiversion_no_op                                   1.0.0                          Apache-2.0 OR MIT
 ndk                                                  0.9.0                          MIT OR Apache-2.0
@@ -349,7 +348,7 @@ rumqttc                                              0.25.1                     
 rustc_version                                        0.4.1                          MIT OR Apache-2.0
 rustc-hash                                           2.1.4                          Apache-2.0 OR MIT
 rustix                                               1.1.6                          Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-rustls                                               0.23.48                        Apache-2.0 OR ISC OR MIT
+rustls                                               0.23.49                        Apache-2.0 OR ISC OR MIT
 rustls-native-certs                                  0.8.5                          Apache-2.0 OR ISC OR MIT
 rustls-pemfile                                       2.2.0                          Apache-2.0 OR ISC OR MIT
 rustls-pki-types                                     1.16.0                         MIT OR Apache-2.0
@@ -391,7 +390,7 @@ simdutf8                                             0.1.5                      
 siphasher                                            1.0.5                          MIT OR Apache-2.0
 slab                                                 0.4.12                         MIT
 smallvec                                             1.16.6                         MIT OR Apache-2.0
-socket2                                              0.6.5                          MIT OR Apache-2.0
+socket2                                              0.6.7                          MIT OR Apache-2.0
 softbuffer                                           0.4.8                          MIT OR Apache-2.0
 soup3                                                0.9.0                          MIT
 soup3-sys                                            0.9.0                          MIT
@@ -445,7 +444,7 @@ time-core                                            0.1.9                      
 time-macros                                          0.2.32                         MIT OR Apache-2.0
 tinystr                                              0.8.5                          Unicode-3.0
 tinyvec                                              1.13.3                         Zlib OR Apache-2.0 OR MIT
-tokio                                                1.54.1                         MIT
+tokio                                                1.54.2                         MIT
 tokio-macros                                         2.7.2                          MIT
 tokio-rustls                                         0.26.6                         MIT OR Apache-2.0
 tokio-stream                                         0.1.19                         MIT
@@ -460,8 +459,8 @@ tower-http                                           0.6.11                     
 tower-layer                                          0.3.3                          MIT
 tower-service                                        0.3.3                          MIT
 tracing                                              0.1.44                         MIT
-tracing-attributes                                   0.1.31                         MIT
-tracing-core                                         0.1.36                         MIT
+tracing-attributes                                   0.1.32                         MIT
+tracing-core                                         0.1.37                         MIT
 tray-icon                                            0.27.0                         MIT OR Apache-2.0
 try-lock                                             0.2.5                          MIT
 tungstenite                                          0.28.0                         MIT OR Apache-2.0
@@ -568,7 +567,8 @@ zerovec                                              0.11.9                     
 zerovec-derive                                       0.11.7                         Unicode-3.0
 zlib-rs                                              0.6.9                          Zlib
 zmij                                                 1.0.23                         MIT
-zruntime                                             0.2.4                          MIT
+zocket                                               0.2.1                          MIT
+zruntime                                             0.2.5                          MIT
 zvariant                                             5.15.1                         MIT
 zvariant_derive                                      5.15.1                         MIT
 zvariant_utils                                       4.2.0                          MIT

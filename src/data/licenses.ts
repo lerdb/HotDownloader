@@ -141,12 +141,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "aws-lc-rs",
-        "version": "1.19.0",
+        "version": "1.20.0",
         "license": "ISC AND (Apache-2.0 OR ISC)"
     },
     {
         "name": "aws-lc-sys",
-        "version": "0.47.0",
+        "version": "0.48.0",
         "license": "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)"
     },
     {
@@ -341,7 +341,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "cookie",
-        "version": "0.18.3",
+        "version": "0.18.4",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -670,11 +670,6 @@ export const rustComponents: ComponentInfo[] = [
         "license": "MIT OR Apache-2.0"
     },
     {
-        "name": "fs_extra",
-        "version": "1.3.0",
-        "license": "MIT"
-    },
-    {
         "name": "futures-channel",
         "version": "0.3.34",
         "license": "MIT OR Apache-2.0"
@@ -971,7 +966,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "indexmap",
-        "version": "2.14.2",
+        "version": "2.15.0",
         "license": "Apache-2.0 OR MIT"
     },
     {
@@ -1231,7 +1226,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "mio",
-        "version": "1.2.5",
+        "version": "1.2.6",
         "license": "MIT"
     },
     {
@@ -1716,7 +1711,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "rustls",
-        "version": "0.23.48",
+        "version": "0.23.49",
         "license": "Apache-2.0 OR ISC OR MIT"
     },
     {
@@ -1926,7 +1921,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "socket2",
-        "version": "0.6.5",
+        "version": "0.6.7",
         "license": "MIT OR Apache-2.0"
     },
     {
@@ -2196,7 +2191,7 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "tokio",
-        "version": "1.54.1",
+        "version": "1.54.2",
         "license": "MIT"
     },
     {
@@ -2271,12 +2266,12 @@ export const rustComponents: ComponentInfo[] = [
     },
     {
         "name": "tracing-attributes",
-        "version": "0.1.31",
+        "version": "0.1.32",
         "license": "MIT"
     },
     {
         "name": "tracing-core",
-        "version": "0.1.36",
+        "version": "0.1.37",
         "license": "MIT"
     },
     {
@@ -2810,8 +2805,13 @@ export const rustComponents: ComponentInfo[] = [
         "license": "MIT"
     },
     {
+        "name": "zocket",
+        "version": "0.2.1",
+        "license": "MIT"
+    },
+    {
         "name": "zruntime",
-        "version": "0.2.4",
+        "version": "0.2.5",
         "license": "MIT"
     },
     {
