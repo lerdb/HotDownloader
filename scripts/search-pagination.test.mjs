@@ -340,6 +340,36 @@ for (const native of [false, true]) {
         assert.equal(view.songs.value.length, 0)
     })
 
+    test(`${transport}: selecting a complete playlist consumes all remaining songs once and keeps their order`, async (t) => {
+        const h = harness(definitions[0], native)
+        t.after(() => h.scope.stop())
+        const view = h.openPlaylistView({ platform: 'qqmusic', id: '321' })
+        const songs = Array.from({ length: 1000 }, (_, i) => item(String(i)))
+        h.requests[0].resolve({
+            playlist: { id: '321', songCount: songs.length },
+            songs: [...songs.slice(0, 30), songs[0], ...songs.slice(30)],
+        })
+        await new Promise((resolve) => setImmediate(resolve))
+        assert.equal(view.songs.value.length, 30)
+        let appends = 0
+        const stop = vue.watch(
+            view.songs,
+            () => {
+                appends++
+            },
+            { flush: 'sync' },
+        )
+        await view.loadAndSelectAll()
+        stop()
+        assert.equal(h.requests.length, 1)
+        assert.equal(appends, 1)
+        assert.deepEqual(
+            plain(view.selectedIds.value),
+            songs.map((song) => song.mid),
+        )
+        assert.equal(view.selectingAll.value, false)
+    })
+
     test(`${transport}: destroying playlist detail stops loading and selecting subsequent pages`, async (t) => {
         const h = harness(definitions[0], native)
         t.after(() => h.scope.stop())

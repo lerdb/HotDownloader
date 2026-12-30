@@ -17,11 +17,13 @@ export function usePagedList<T, M = never>(key: (item: T) => string) {
     const loaded = ref(false)
     const error = ref('')
     let page = 0
+    const ids = new Set<string>()
     let generation = 0
     let fetcher: ((page: number) => Promise<Page<T, M>>) | null = null
 
     function reset() {
         generation++
+        ids.clear()
         items.value = []
         metadata.value = null
         total.value = null
@@ -40,7 +42,6 @@ export function usePagedList<T, M = never>(key: (item: T) => string) {
         try {
             const result = await fetcher(page + 1)
             if (request !== generation) return
-            const ids = new Set(items.value.map(key))
             items.value = [
                 ...items.value,
                 ...result.items.filter((item) => {

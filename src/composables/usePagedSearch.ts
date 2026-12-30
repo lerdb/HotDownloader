@@ -33,12 +33,14 @@ export function usePagedSearch<T>(
     const error = ref('')
     /** 最后成功取得的页码；0 表示第一页尚未成功，重试时仍应请求第一页。 */
     const currentPage = ref(0)
+    const ids = new Set<string>()
     let generation = 0
     let context: Pick<SearchRequest, 'platform' | 'keyword'> | null = null
 
     /** 先使所有在途请求失效，再清空列表，避免旧响应恢复已经重置的页面。 */
     function reset() {
         generation++
+        ids.clear()
         context = null
         items.value = []
         loading.value =
@@ -64,7 +66,7 @@ export function usePagedSearch<T>(
             // IPC 无法中止传输；即使旧请求成功返回，也不能覆盖新一轮搜索。
             if (request !== generation) return false
             const previous = more ? items.value : []
-            const ids = new Set(previous.map(key))
+            if (!more) ids.clear()
             // 每接收一条就更新集合，使接口单页内重复和跨页重复采用相同规则。
             items.value = [
                 ...previous,

@@ -86,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { NCheckbox, NButton, NTag } from 'naive-ui'
 import type { ArtistReference, SongInfo } from '../../types'
 import { ALL_QUALITY_ORDER } from '../../types'
@@ -134,39 +134,28 @@ const sortedQualities = computed(() => {
 const coverUrl = ref<string>('')
 const coverLoading = ref(false)
 
-async function loadCoverIfNeeded() {
-    // 已有 URL 直接使用
-    if (props.song.coverUrl) {
-        coverUrl.value = props.song.coverUrl
-        return
-    }
-    // 酷我场景下按需加载
-    if (props.song.platform !== 'kuwo' || !props.song.id) return
-    coverLoading.value = true
-    try {
-        const url = await fetchCover('kuwo', props.song.id)
-        // 检查组件是否已被卸载（song prop 改变）
-        if (props.song.id === props.song.id) {
-            coverUrl.value = url
-        }
-    } catch {
-        // 加载失败保持占位
-    } finally {
-        coverLoading.value = false
-    }
-}
-
-onMounted(() => {
-    loadCoverIfNeeded()
-})
-
-// 切换 song prop 时（如列表项重用）重新加载
+// 区块离开视口或歌曲切换时，丢弃之前的异步封面响应。
 watch(
-    () => props.song.id,
-    () => {
-        coverUrl.value = props.song.coverUrl
-        loadCoverIfNeeded()
+    () => props.song,
+    async (song, _, onCleanup) => {
+        coverUrl.value = song.coverUrl || ''
+        coverLoading.value = false
+        if (coverUrl.value || song.platform !== 'kuwo' || !song.id) return
+        let active = true
+        onCleanup(() => {
+            active = false
+        })
+        coverLoading.value = true
+        try {
+            const url = await fetchCover(song.platform, song.id)
+            if (active) coverUrl.value = url
+        } catch {
+            // 加载失败保持占位。
+        } finally {
+            if (active) coverLoading.value = false
+        }
     },
+    { immediate: true },
 )
 </script>
 

@@ -41,10 +41,12 @@ export function useTrackCollection<T = never>() {
 
             // 兼容整表接口。保留响应并分批展示，后续批次复用同一份数据。
             completeResult = result
-            const end = page * PAGE_SIZE
+            // 全选时一次接收剩余曲目，避免逐页复制已经加载的数组。
+            const start = (page - 1) * PAGE_SIZE
+            const end = selectingAll.value ? songs.length : start + PAGE_SIZE
             return {
                 metadata,
-                items: songs.slice(end - PAGE_SIZE, end),
+                items: songs.slice(start, end),
                 total,
                 hasMore: end < songs.length,
             }

@@ -493,9 +493,8 @@ function onSingleDownload(song: SongInfo) {
 
 // 批量下载
 function onBatchDownload() {
-    const songs = songSearchResults.value.filter((s) =>
-        songSelectedIds.value.includes(s.mid),
-    )
+    const selected = new Set(songSelectedIds.value)
+    const songs = songSearchResults.value.filter((s) => selected.has(s.mid))
     if (songs.length > 0) {
         batchDownload(songs)
     }
