@@ -79,7 +79,7 @@ pub async fn get_download_link(
             ("f", "web"),
             ("user", user_str.as_str()),
             ("android_id", android_id.as_str()),
-            ("source", "kwplayer_ar_5.1.0.0_B_jiakong_vh.apk"),
+            ("source", "kwplayercar_ar_6.0.0.9_jiakong.apk"),
             ("type", "convert_url_with_sign"),
             ("from", "PC"),
             ("rid", rid.to_string().as_str()),
